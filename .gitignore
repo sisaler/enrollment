@@ -6,6 +6,7 @@ erl_crash.dump
 rebar3.crashdump
 logs/
 .DS_Store
+.vscode/
 _checkouts/
 doc/
 test/logs/
