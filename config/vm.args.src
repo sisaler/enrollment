@@ -1,0 +1,29 @@
+## Erlang VM arguments for the enrollment release.
+##
+## A `.src' file, not a plain vm.args, and the distinction is load-bearing.
+## relx substitutes `${VAR}' from the environment into a *generated* copy at
+## boot, leaving this file untouched. A plain vm.args combined with
+## RELX_REPLACE_OS_VARS is substituted in place -- and under `dev_mode' the
+## release's copy is a symlink back to here, so booting the release overwrites
+## this file with the values it was booted with. That is how a development
+## cookie ends up committed.
+
+## The node name. Must resolve to an address other nodes can reach, because
+## cluster membership and the process registry that finds a Player's process on
+## another node both depend on it.
+-name enrollment@${NODE_ADDRESS}
+
+## Shared secret authorising one node to talk to another. Anyone holding it can
+## join the cluster and run arbitrary code on it, so it is supplied from the
+## environment and never written down here.
+-setcookie ${ERLANG_COOKIE}
+
+## Kernel poll: use the operating system's efficient socket readiness interface
+## rather than polling every socket. Matters once the gateway holds thousands of
+## connections.
++K true
+
+## Crash dumps go to standard error, where the container's log collector will
+## pick them up. A crash dump written to a file inside a container is a crash
+## dump nobody ever reads.
+-env ERL_CRASH_DUMP /dev/stderr

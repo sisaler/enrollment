@@ -26,6 +26,7 @@
 -export([credentials_in_the_query_string_are_never_written_to_the_log/1]).
 -export([metrics_endpoint_exports_beam_internals/1]).
 -export([one_span_per_request_continues_the_callers_trace/1]).
+-export([a_query_key_that_is_not_valid_utf8_does_not_defeat_redaction/1]).
 
 all() ->
     [
@@ -34,7 +35,8 @@ all() ->
         a_request_without_a_correlation_id_is_given_one,
         credentials_in_the_query_string_are_never_written_to_the_log,
         metrics_endpoint_exports_beam_internals,
-        one_span_per_request_continues_the_callers_trace
+        one_span_per_request_continues_the_callers_trace,
+        a_query_key_that_is_not_valid_utf8_does_not_defeat_redaction
     ].
 
 init_per_suite(Config) ->
@@ -81,7 +83,7 @@ init_per_suite(Config) ->
     [{started_apps, Started}, {primary_level, PrimaryLevel}, {base_url, base_url()} | Config].
 
 end_per_suite(Config) ->
-    true = exit(whereis(?SPAN_COLLECTOR), kill),
+    stop_span_collector(),
     ok = logger:set_primary_config(level, proplists:get_value(primary_level, Config, notice)),
     lists:foreach(
         fun(App) -> ok = application:stop(App) end,
@@ -258,6 +260,24 @@ one_span_per_request_continues_the_callers_trace(Config) ->
         Lines
     ).
 
+%% Redaction must survive a caller who is actively trying to break it. Query
+%% keys are percent-decoded into raw bytes, so `%FF' is a field name that is not
+%% valid UTF-8 -- and anything in the formatter that assumed text would crash on
+%% it. A crashing formatter is worse than a wrong line: logger falls back to
+%% printing the entire raw event, redaction included, so one malformed parameter
+%% would publish the authorization code sitting next to it.
+a_query_key_that_is_not_valid_utf8_does_not_defeat_redaction(Config) ->
+    Secret = "authorization-code-that-must-not-be-logged",
+    Path = "/health?%FF=x&code=" ++ Secret,
+    {ok, {{_, 200, _}, _Headers, _Body}} = get(Config, Path),
+
+    Lines = captured_log_lines(Config),
+    {ok, Raw} = file:read_file(log_file(Config)),
+    ?assertEqual(nomatch, binary:match(Raw, list_to_binary(Secret))),
+    %% Still one JSON object per line: the fallback path emits plain text, so
+    %% parsing every line proves the fallback was never reached.
+    ?assertNotEqual([], completed_lines(Lines)).
+
 %%% ------------------------------------------------------------------
 %%% Helpers
 %%% ------------------------------------------------------------------
@@ -276,6 +296,15 @@ get(Config, Path, Headers) ->
 %% exporter sends it. It has to be a separate process because `init_per_suite'
 %% and each test case run in different processes, and the exporter is told one
 %% pid at configuration time.
+%% The collector times itself out, so by teardown it may already be gone.
+%% `exit(undefined, kill)' raises badarg, which would fail end_per_suite and
+%% bury whatever actually went wrong in the run.
+stop_span_collector() ->
+    case whereis(?SPAN_COLLECTOR) of
+        undefined -> ok;
+        Pid -> exit(Pid, kill)
+    end.
+
 start_span_collector() ->
     Pid = spawn(fun() -> collect_spans([]) end),
     %% Registered rather than passed around, because the process that configures
@@ -317,7 +346,9 @@ collected_spans(Expected, Attempts) ->
     end.
 
 spans() ->
-    ?SPAN_COLLECTOR ! {collected, self()},
+    Collector = whereis(?SPAN_COLLECTOR),
+    ?assertNotEqual(undefined, Collector, span_collector_exited),
+    Collector ! {collected, self()},
     receive
         {spans, Spans} -> Spans
     after 5000 -> error(span_collector_unresponsive)

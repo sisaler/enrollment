@@ -12,7 +12,10 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    # Both names, because the repository's branch is master while the project
+    # convention is main. A trigger naming only the branch that does not exist
+    # fails silently -- CI simply never runs.
+    branches: [main, master]
   pull_request:
 
 # A new push to the same branch makes the previous run's answer irrelevant.
@@ -37,15 +40,20 @@ jobs:
           # tools. This pin only satisfies the action's own requirements.
           rebar3-version: "3.27.0"
 
-      # The PLT that Dialyzer builds from OTP and the dependencies takes minutes
-      # and changes only when they do. Keyed on the lock file, so a dependency
-      # bump correctly invalidates it.
-      - name: Cache build and Dialyzer PLT
+      # Only the shared cache, never _build. The base PLT that Dialyzer builds
+      # from OTP and the dependencies takes minutes and changes only when they
+      # do, so it is worth keying on the lock file.
+      #
+      # _build is deliberately excluded. Its cache key cannot depend on the
+      # source, so a commit that deletes a module would restore that module's
+      # stale .beam -- and then xref would not flag the callers left behind and
+      # the release would ship a module no longer in the repository. A rebuild
+      # from clean costs a minute; that failure mode costs a production
+      # incident.
+      - name: Cache Dialyzer PLT and dependencies
         uses: actions/cache@v4
         with:
-          path: |
-            _build
-            ~/.cache/rebar3
+          path: ~/.cache/rebar3
           key: ${{ runner.os }}-otp29-${{ hashFiles('rebar.lock', 'rebar.config') }}
           restore-keys: ${{ runner.os }}-otp29-
 
@@ -69,6 +77,11 @@ jobs:
       # function carries a spec -- the compiler enforces that part.
       - name: Dialyzer
         run: ./rebar3 dialyzer
+
+      # Unit tests before the slow integration suite: a formatter defect should
+      # be reported in seconds rather than after cowboy has booted.
+      - name: EUnit
+        run: ./rebar3 eunit
 
       - name: Common Test
         run: ./rebar3 ct
