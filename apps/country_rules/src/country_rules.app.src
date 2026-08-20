@@ -1,0 +1,15 @@
+%% Application resource file for country_rules.
+%%
+%% This is what makes country_rules an OTP *application* rather than a bag of modules:
+%% it names the callback module the runtime calls to start the supervision
+%% tree, and the applications that must already be running before it starts.
+{application, country_rules, [
+    {description, "Per-country Enrollment configuration, held as data rather than code"},
+    {vsn, "0.1.0"},
+    {registered, [country_rules_sup]},
+    {mod, {country_rules_app, []}},
+    {applications, [kernel, stdlib]},
+    {env, []},
+    {licenses, ["Apache-2.0"]},
+    {links, []}
+]}.

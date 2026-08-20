@@ -1,0 +1,15 @@
+%% Application resource file for enrollment_orchestrator.
+%%
+%% This is what makes enrollment_orchestrator an OTP *application* rather than a bag of modules:
+%% it names the callback module the runtime calls to start the supervision
+%% tree, and the applications that must already be running before it starts.
+{application, enrollment_orchestrator, [
+    {description, "Coordinates one Player's Enrollment from first sign-in to a terminal outcome"},
+    {vsn, "0.1.0"},
+    {registered, [enrollment_orchestrator_sup]},
+    {mod, {enrollment_orchestrator_app, []}},
+    {applications, [kernel, stdlib]},
+    {env, []},
+    {licenses, ["Apache-2.0"]},
+    {links, []}
+]}.

@@ -1,0 +1,19 @@
+%% Application resource file for enrollment_gateway.
+%%
+%% `applications' is not documentation: the runtime refuses to start this
+%% application until every one of these is already running, which is how the
+%% listener can assume ranch and cowboy exist by the time init/1 runs.
+{application, enrollment_gateway, [
+    {description, "HTTP edge: the only place external requests enter the platform"},
+    {vsn, "0.1.0"},
+    {registered, [enrollment_gateway_sup]},
+    {mod, {enrollment_gateway_app, []}},
+    {applications, [kernel, stdlib, crypto, cowboy, prometheus, opentelemetry_api]},
+    {env, [
+        %% Overridden in config/sys.config, and set to 0 by tests so the OS
+        %% picks a free port. Never hard-coded at a call site.
+        {http_port, 8080}
+    ]},
+    {licenses, ["Apache-2.0"]},
+    {links, []}
+]}.

@@ -1,0 +1,15 @@
+%% Application resource file for promo_service.
+%%
+%% This is what makes promo_service an OTP *application* rather than a bag of modules:
+%% it names the callback module the runtime calls to start the supervision
+%% tree, and the applications that must already be running before it starts.
+{application, promo_service, [
+    {description, "Grants the Promo Credit, at most once per Player and Promo Code pair"},
+    {vsn, "0.1.0"},
+    {registered, [promo_service_sup]},
+    {mod, {promo_service_app, []}},
+    {applications, [kernel, stdlib]},
+    {env, []},
+    {licenses, ["Apache-2.0"]},
+    {links, []}
+]}.

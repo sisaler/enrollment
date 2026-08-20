@@ -1,0 +1,13 @@
+_build/
+*.beam
+*.o
+erl_crash.dump
+.rebar3/
+rebar3.crashdump
+logs/
+.DS_Store
+_checkouts/
+doc/
+test/logs/
+/erl_crash.dump
+/rebar3.crashdump

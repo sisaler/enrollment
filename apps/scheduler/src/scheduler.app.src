@@ -1,0 +1,15 @@
+%% Application resource file for scheduler.
+%%
+%% This is what makes scheduler an OTP *application* rather than a bag of modules:
+%% it names the callback module the runtime calls to start the supervision
+%% tree, and the applications that must already be running before it starts.
+{application, scheduler, [
+    {description, "Arms and fires the Background Check timeout"},
+    {vsn, "0.1.0"},
+    {registered, [scheduler_sup]},
+    {mod, {scheduler_app, []}},
+    {applications, [kernel, stdlib]},
+    {env, []},
+    {licenses, ["Apache-2.0"]},
+    {links, []}
+]}.

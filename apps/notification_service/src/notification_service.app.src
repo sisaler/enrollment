@@ -1,0 +1,15 @@
+%% Application resource file for notification_service.
+%%
+%% This is what makes notification_service an OTP *application* rather than a bag of modules:
+%% it names the callback module the runtime calls to start the supervision
+%% tree, and the applications that must already be running before it starts.
+{application, notification_service, [
+    {description, "Sends the welcome email, idempotent on the (Player, template) pair"},
+    {vsn, "0.1.0"},
+    {registered, [notification_service_sup]},
+    {mod, {notification_service_app, []}},
+    {applications, [kernel, stdlib]},
+    {env, []},
+    {licenses, ["Apache-2.0"]},
+    {links, []}
+]}.

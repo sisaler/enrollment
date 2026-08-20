@@ -1,0 +1,15 @@
+%% Application resource file for player_store.
+%%
+%% This is what makes player_store an OTP *application* rather than a bag of modules:
+%% it names the callback module the runtime calls to start the supervision
+%% tree, and the applications that must already be running before it starts.
+{application, player_store, [
+    {description, "The event log that is the source of truth for Player Status"},
+    {vsn, "0.1.0"},
+    {registered, [player_store_sup]},
+    {mod, {player_store_app, []}},
+    {applications, [kernel, stdlib]},
+    {env, []},
+    {licenses, ["Apache-2.0"]},
+    {links, []}
+]}.

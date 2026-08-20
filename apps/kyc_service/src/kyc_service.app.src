@@ -1,0 +1,15 @@
+%% Application resource file for kyc_service.
+%%
+%% This is what makes kyc_service an OTP *application* rather than a bag of modules:
+%% it names the callback module the runtime calls to start the supervision
+%% tree, and the applications that must already be running before it starts.
+{application, kyc_service, [
+    {description, "Starts Background Checks with the third-party provider and interprets Check Results"},
+    {vsn, "0.1.0"},
+    {registered, [kyc_service_sup]},
+    {mod, {kyc_service_app, []}},
+    {applications, [kernel, stdlib]},
+    {env, []},
+    {licenses, ["Apache-2.0"]},
+    {links, []}
+]}.

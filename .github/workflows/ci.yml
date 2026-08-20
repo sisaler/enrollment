@@ -1,0 +1,91 @@
+# The gate every change passes before it can merge.
+#
+# The Definition of Done in spec.md says formatting, linting, types and tests
+# are enforced by the build rather than by reviewers. This file is where that
+# is true: each step below fails the job, so a change that breaks one of them
+# cannot be merged by agreement.
+#
+# Ordering is deliberate -- cheapest and most specific first. A missing
+# formatting run should be reported in seconds, not after a full Dialyzer pass.
+
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+# A new push to the same branch makes the previous run's answer irrelevant.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: Format, lint, types, tests
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Erlang/OTP
+        uses: erlef/setup-beam@v1
+        with:
+          otp-version: "29"
+          # rebar3 itself comes from the copy committed to this repository, so
+          # that CI and a developer's machine cannot be running different build
+          # tools. This pin only satisfies the action's own requirements.
+          rebar3-version: "3.27.0"
+
+      # The PLT that Dialyzer builds from OTP and the dependencies takes minutes
+      # and changes only when they do. Keyed on the lock file, so a dependency
+      # bump correctly invalidates it.
+      - name: Cache build and Dialyzer PLT
+        uses: actions/cache@v4
+        with:
+          path: |
+            _build
+            ~/.cache/rebar3
+          key: ${{ runner.os }}-otp29-${{ hashFiles('rebar.lock', 'rebar.config') }}
+          restore-keys: ${{ runner.os }}-otp29-
+
+      # --check reports a diff instead of rewriting the checkout: CI states what
+      # is wrong, it does not quietly fix it and hide the fact from the author.
+      - name: Formatting
+        run: ./rebar3 fmt --check
+
+      - name: Lint
+        run: ./rebar3 lint
+
+      # Warnings are errors, set in rebar.config. There is no separate step to
+      # check that; compiling is the check.
+      - name: Compile
+        run: ./rebar3 compile
+
+      - name: Cross-reference analysis
+        run: ./rebar3 xref
+
+      # Must be clean: zero warnings, and no ignore file. Every exported
+      # function carries a spec -- the compiler enforces that part.
+      - name: Dialyzer
+        run: ./rebar3 dialyzer
+
+      - name: Common Test
+        run: ./rebar3 ct
+
+      # Assembling the release exercises what nothing else does: that the
+      # applications resolve in dependency order and that config/sys.config
+      # parses. Both fail at boot in production if they are wrong, which is the
+      # worst place to find out.
+      - name: Assemble release
+        run: ./rebar3 release
+
+      # Common Test writes an HTML report per run. On a failure it is the
+      # difference between reading the reason and re-running locally to guess.
+      - name: Upload test logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ct-logs
+          path: _build/test/logs
+          retention-days: 7
