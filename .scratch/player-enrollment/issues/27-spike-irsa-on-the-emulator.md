@@ -4,7 +4,7 @@
 
 **This ticket blocks nothing.** It must never become a dependency of delivery work.
 
-**Blocked by:** 24.
+**Blocked by:** 28.
 
 **Status:** ready-for-agent
 
