@@ -12,3 +12,4 @@
 - [ ] An approved German Player reaches `ENROLLED` with no Grant recorded and no promo event published. *(Money-safety case 3.)*
 - [ ] Their welcome email makes no mention of a Promo Credit.
 - [ ] A Promo Code submitted anyway is refused outright and not banked for later.
+- [ ] The German rule set declares its required Identity Documents and its Retention Window.

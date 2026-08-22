@@ -11,3 +11,4 @@
 - [ ] Promo Eligibility is permitted, with the offer presented under DGOJ advertising rules.
 - [ ] A Spanish Player receives their welcome email in Spanish.
 - [ ] The registry adapter from slice 10 is reused rather than duplicated.
+- [ ] The Spanish rule set declares its required Identity Documents and its Retention Window.

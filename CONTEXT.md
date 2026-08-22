@@ -42,6 +42,22 @@ _Avoid_: Outcome, decision, response.
 A jurisdiction's register of people who have excluded themselves from gambling. Consulting the one that applies is mandatory, and a match ends the Enrollment.
 _Avoid_: Blocklist, exclusion list, blacklist.
 
+**Identity Document**:
+A file a Player supplies to evidence their identity or their address, held for the Background Check. Supplied while the Background Check is already running: the provider withholds its Check Result until the documents it requires have arrived. Always personal data, always encrypted, never logged.
+_Avoid_: Doc, file, attachment, upload, KYC doc, scan.
+
+**Document Store**:
+The third party that holds Identity Documents. Reached only through the single seam, exactly like the Background Check provider.
+_Avoid_: S3, bucket, blob store, object store, file storage.
+
+**Upload Grant**:
+The short-lived, single-use permission we issue to a Player so they can place one Identity Document into the Document Store themselves. Bytes never pass through our system.
+_Avoid_: Presigned URL, signed link, upload token, upload URL.
+
+**Retention Window**:
+How long an Identity Document may be kept for a given jurisdiction before it must be removed. Part of the Country Rule Set, and deny-by-default: an unspecified jurisdiction gets the shortest window we support, not the longest.
+_Avoid_: TTL, expiry, lifecycle, retention policy.
+
 ### Rules and money
 
 **Country Rule Set**:

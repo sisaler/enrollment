@@ -10,5 +10,5 @@
 - [ ] Schema migrations run against the container at suite start.
 - [ ] A test writes a row and reads it back.
 - [ ] Third-party adapters resolve from application environment, with real implementations bound in production and fakes in the test profile.
-- [ ] This is established as the only seam in the codebase; no other mocking mechanism is introduced, now or later.
+- [ ] This is established as the only seam in the codebase; no other mocking mechanism is introduced, now or later. The seam gains a fifth member in 20 (the Document Store, ADR-0009) — shape it so a fifth behaviour is an addition, not a rework.
 - [ ] The harness runs in CI on a clean machine with no manual setup.

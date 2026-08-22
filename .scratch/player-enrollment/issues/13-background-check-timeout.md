@@ -12,4 +12,5 @@
 - [ ] Continued silence moves the Player to `MANUAL_REVIEW` and emits a review-requested event.
 - [ ] The Player is told they are under review, with an expected timeframe, so they stop retrying.
 - [ ] A restart while a timer is armed re-arms it from the event log rather than losing it.
+- [ ] This timeout is also what carries a Player whose Identity Documents never arrive (21). No separate document timeout is introduced.
 - [ ] Tests set the timeout to milliseconds and exercise the real path. **No clock abstraction is introduced** — the duration is already production configuration, and a mockable clock would be a second seam earning nothing.

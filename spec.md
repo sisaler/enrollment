@@ -36,6 +36,10 @@ Each enrolling player is represented by one lightweight `gen_statem` process tha
 
 Player status is event-sourced in Postgres. Status is a fold over an append-only event log, so a crashed or relocated process rehydrates by replay rather than by trusting in-memory state. Every status transition is published to Kafka, and independent workers react: one grants the €20, another sends the localized welcome email. Neither can block or roll back the other.
 
+A Player also supplies Identity Documents — a passport or ID scan, a proof of address — while their Background Check is already running. The Player uploads them directly to the Document Store using a short-lived Upload Grant we mint; the bytes never pass through this system. The check provider withholds its Check Result until the documents it requires have arrived, so the documents are load-bearing without adding a state to the journey.
+
+Alongside the system itself, the repository grows three deployment paths that are deliberately not interchangeable: real CloudFormation templates provisioned against a local AWS emulator, a docker-compose stack for the daily loop, and kind/k3d manifests for anything genuinely Kubernetes-shaped. The BEAM cluster is never run on the emulator. See ADR-0011.
+
 Three properties are enforced structurally rather than by convention:
 
 - **The €20 cannot be double-granted**, because a database unique constraint on the grant's natural key makes a second grant physically impossible — even under concurrent consumers or a network partition.
@@ -139,6 +143,44 @@ Three properties are enforced structurally rather than by convention:
 70. As an engineer, I want the integration suite to run in CI against real Postgres and Kafka, so that a green build actually means something.
 71. As an engineer, I want the money-safety failure cases covered by tests, so that a regression is caught before it costs money.
 
+### Identity documents
+
+72. As an enrolling player, I want to upload my ID and proof of address, so that my Background Check can be completed.
+73. As an enrolling player, I want to be told exactly which documents my jurisdiction requires, so that I don't guess and get rejected.
+74. As an enrolling player, I want my upload to go straight to storage rather than through the enrollment system, so that a large scan doesn't time out.
+75. As an enrolling player, I want to replace a document I uploaded by mistake, so that a blurred photo doesn't cost me my enrollment.
+76. As an enrolling player, I want to know my documents arrived, so that I'm not left wondering whether to upload again.
+77. As an enrolling player, I want an expired upload link to fail cleanly and be reissuable, so that a slow day doesn't strand me.
+78. As a compliance officer, I want every Identity Document tied to exactly one Player and one Background Check, so that a document can never be attributed to the wrong person.
+79. As a compliance officer, I want the check provider to receive only the documents for the check it is running, so that no cross-player leakage is possible.
+80. As a security engineer, I want an Upload Grant to be single-use and short-lived, so that a leaked link is not a standing hole.
+81. As a security engineer, I want an Upload Grant to be bound to one Player and one document slot, so that it cannot be replayed to overwrite a different document.
+82. As a security engineer, I want uploads constrained by content type and size, so that the Document Store cannot be used as arbitrary file hosting.
+83. As an on-call engineer, I want a metric for documents uploaded, rejected and expired, so that a broken upload path is visible before support tickets arrive.
+
+### Data protection for documents
+
+84. As a compliance officer, I want every Identity Document encrypted before it leaves this system, so that the storage provider never holds readable personal data.
+85. As a compliance officer, I want each document encrypted under its own data key, so that compromising one document does not compromise the rest.
+86. As a compliance officer, I want the master key held in a secret store rather than in configuration, so that it is never committed or logged.
+87. As a compliance officer, I want documents removed once their jurisdiction's Retention Window has passed, so that we hold nothing longer than the law permits.
+88. As a compliance officer, I want an unspecified jurisdiction to get the shortest Retention Window we support, so that a configuration gap fails safe.
+89. As a compliance officer, I want an erasure request to remove the Player's Identity Documents along with their other personal data, so that erasure is complete.
+90. As a security engineer, I want a test proving an Identity Document cannot reach the logs at any level, so that the guarantee is enforced rather than remembered.
+91. As a security engineer, I want a test proving what reaches the Document Store is unreadable without the master key, so that the encryption claim is evidence rather than assertion.
+
+### Local deployment and infrastructure as code
+
+92. As an engineer, I want to bring the whole system up locally with one command, so that a new contributor is productive on day one.
+93. As an engineer, I want the local stack to need no AWS account and no AWS bill, so that experimenting cannot cost money or touch a production account.
+94. As an engineer, I want the infrastructure described in real CloudFormation, so that what I learn locally transfers to real AWS unchanged.
+95. As an engineer, I want templates asserted against the resources they create rather than against stack status, so that a silently-stubbed resource cannot pass as provisioned.
+96. As an engineer, I want the emulator's version pinned, so that an upstream release does not change my local environment underneath me.
+97. As an engineer, I want a single smoke test that enrolls one Player against the deployed stack, so that I know the wiring is real and not just the fakes agreeing with each other.
+98. As an engineer, I want the smoke test on its own trigger rather than every commit, so that the commit loop stays fast.
+99. As an engineer, I want Kubernetes-shaped behaviour proven on kind or k3d rather than on the emulator, so that cluster formation and rollout are tested where they are actually observable.
+100. As an engineer, I want a time-boxed spike against the emulator's IRSA implementation, so that I learn the AWS identity model without it blocking any delivery.
+
 ## Implementation Decisions
 
 ### Overall shape
@@ -211,14 +253,41 @@ Three properties are enforced structurally rather than by convention:
 
 ### The single third-party seam
 
-Every outbound call to a party we do not own goes through a behaviour whose implementation module is resolved from application environment at runtime. Four behaviours:
+Every outbound call to a party we do not own goes through a behaviour whose implementation module is resolved from application environment at runtime. Five behaviours:
 
 - **KYC provider** — start a check, re-poll a check, and translate a raw provider callback into a domain result.
 - **Self-exclusion registry** — check a player against the jurisdiction's register.
 - **Email sender** — send a rendered message, reporting transient and permanent failure distinctly so retry logic can tell them apart.
 - **OIDC token verifier** — verify an id_token and return the verified subject.
+- **Document Store** — mint an Upload Grant for one document slot, confirm a document arrived, fetch it for the check provider, and delete it. Added by ADR-0009; this is a fifth member of the existing seam, not a second seam.
 
 Production binds HTTP adapters. Tests bind in-process fakes. Nothing else in the system is swappable, and no internal module is ever mocked. This is the only seam in the codebase.
+
+### Identity Documents and the Document Store
+
+- Documents are supplied **while the Background Check is already running**. No state is added to the enrollment state machine, and `04`, `05` and `13` are unaffected. The dependency lives in the provider contract instead: the check provider withholds its Check Result until the documents it requires have arrived, and the KYC timeout already covers the case where they never do.
+- Which documents a jurisdiction requires is part of the Country Rule Set — data, not code, consistent with ADR-0005 and deny-by-default.
+- The **Upload Grant** is short-lived, single-use, and bound to one Player and one document slot. Bytes never traverse this system: the gateway mints the grant, the Player uploads directly to the Document Store.
+- Uploads are constrained by content type and maximum size. The constraint is expressed in the grant itself so the store enforces it, not only our own validation.
+- Document arrival is confirmed by the store's own object-created notification rather than by trusting the client to tell us. That notification is what releases the documents to the check provider.
+
+### Encryption and retention
+
+- Every Identity Document is encrypted **before it leaves the process**: a per-document data key, itself encrypted under a master key held in the secret store. Only ciphertext reaches the Document Store. See ADR-0010.
+- Server-side encryption is declared in the infrastructure templates as well, but it is not what makes the guarantee true, and nothing in this system relies on it.
+- The **Retention Window** is per-jurisdiction Country Rule Set data. An unspecified jurisdiction gets the shortest window supported, never the longest.
+- Retention is enforced by a sweep owned by `scheduler`. Lifecycle rules are declared in the templates for the same documentary reason as server-side encryption; the sweep is the authority. This mirrors ADR-0006 — the enforcement mechanism is the one that can actually be tested.
+- Erasure removes Identity Documents alongside the Player's other personal data, within the audit-trail tension ticket `14` already carries.
+
+### Local deployment and infrastructure as code
+
+- Three deployment paths, deliberately distinct: CloudFormation templates provisioned against the local AWS emulator (the infrastructure-as-code track), a docker-compose stack (the daily loop), and kind/k3d manifests (anything Kubernetes-shaped). The BEAM cluster is never run on the emulator. See ADR-0011.
+- Templates are **real CloudFormation** — no emulator-specific dialect anywhere. What is written locally is what would be submitted to AWS.
+- Templates cover the document bucket and its lifecycle rules, IAM roles and policies, the master-key secret, and configuration parameters. **The broker is deliberately not described in CloudFormation**: the emulator has no MSK provisioner, so such a stack reaches `CREATE_COMPLETE` without a broker existing.
+- Every template is asserted by **describing the resources it created**, never by reading stack status. Resource types the emulator does not implement are accepted silently, given a stub ARN, and reported as complete.
+- The emulator is version-pinned. `latest` is not a stable target.
+- Signature verification is switched on in the emulator so Upload Grants are validated as genuine SigV4. The emulator's alternative bespoke-HMAC mode is not used: it would validate a signing scheme AWS does not implement.
+- `erlcloud` is the client for the Document Store adapter, configured for a custom endpoint and path-style addressing.
 
 ### Observability
 
@@ -254,12 +323,15 @@ The accepted cost is that the integration suite takes minutes rather than second
 | Integration, failure paths | Common Test + scripted third-party fakes | Webhook replay, forged signature, provider timeout, provider silence, email transient failure |
 | Integration, crash | Common Test | Killing the orchestrator mid-flow and asserting replay restores state with no lost or duplicated promo |
 | Multi-node | Common Test, multiple nodes | Network partition during a grant still yields exactly one €20 |
+| Smoke, deployed stack | One scripted run against docker-compose | One Player enrolled end to end against real containers, proving the adapters speak the wire protocols the fakes only stand in for. Own trigger, not per-commit |
 
 The shape is a pyramid by count and an inverted pyramid by importance: many fast EUnit tests, few slow multi-node tests — but the multi-node partition test is the one that matters most, because it is the only one that exercises the guarantee under the conditions where it would actually be violated.
 
 ### The fakes at the seam
 
 The third-party fakes are not stubs returning fixed values. They are scriptable, because the interesting behaviour is in *how* a third party misbehaves. Each fake can be told to: delay a result, deliver the same result twice, deliver a result for a check nobody started, never deliver at all, sign a payload with the wrong key, and fail transiently a given number of times before succeeding.
+
+The Document Store fake extends the same idea: it can reject an Upload Grant as expired, accept the same document twice, lose a document, confirm an arrival for a document nobody uploaded, and refuse a delete. Because the Document Store sits behind the seam (ADR-0009), no test in the normal suite proves we speak S3's wire protocol correctly — that proof lives in the smoke test and nowhere else.
 
 ### Non-negotiable test cases
 
@@ -348,6 +420,12 @@ Also explicitly out of scope:
 - **The ledger.** `promo.granted` is published for a downstream ledger to consume; that consumer is not built here.
 - **Analytics consumers.** The events are produced and contract-tested; the analytics pipeline reading them is not built here.
 - **Promo mechanics beyond the single welcome credit** — tiered offers, referrals, expiry-driven reactivation. `scheduler` owns promo expiry timers, but no expiry *policy* is specified.
+- **A document-review UI for compliance officers.** Documents are stored and handed to the check provider; a human viewer is out-of-band, like manual review itself.
+- **Virus and malware scanning of uploaded documents.** A real deployment needs it. It is not specified here, and the seam makes it additive later.
+- **Automated document quality checks** — blur detection, OCR, liveness. The check provider owns judging a document; we only carry it.
+- **Running the BEAM cluster on the AWS emulator.** Structurally unobservable there; see ADR-0011.
+- **Describing the broker in CloudFormation.** No provisioner exists in the emulator, so the template would be a lie that passes.
+- **Deploying to real AWS.** Every path here is local. Nothing in this scope provisions a real account.
 - **Deciding a country's actual promo legality.** This system enforces whatever the configured rule says. Determining the rule is compliance-owned, and is a launch blocker rather than an engineering task.
 
 ## Further Notes
@@ -361,9 +439,18 @@ The PRD carries four open questions. Full-scope coverage was chosen deliberately
 - **OQ-3 — the confirmed launch countries and their promo legality.** *Assumption: the PRD's UK/Germany/Spain characterisation is directionally right.* The rule sets in this spec are written against it, but **they are provisional and must not go live without compliance sign-off**. This is why unknown countries default to promo-prohibited: the failure mode of a wrong assumption is then "no promo granted" rather than "promo granted illegally."
 - **OQ-4 — is Raft consensus needed for the promo authority, or is the database constraint enough?** *Assumption: the constraint is enough; `ra` is not adopted.* The unique constraint holds under partition because it is enforced at a single Postgres primary — a partitioned node simply fails its write. Consensus would add real operational weight to solve a problem the constraint already solves. The multi-node partition test is what would actually falsify this; if load testing at the 50k-concurrent-enrollments-per-node target shows the constraint becoming a contention bottleneck, revisit then, with data.
 
+### Open questions carried from the emulator research
+
+`docs/research/floci-as-local-aws-deployment.md` traced every claim to upstream source and left a set of things the sources do not settle. Two matter enough to name here; the rest live in that document.
+
+- **Can a pod inside the emulator's Kubernetes cluster reach the emulator's data services?** The broker advertises itself by a Docker-network name that pods resolving through cluster DNS have no route to, so a client would connect to a bootstrap address, receive that name, and fail to reconnect. This is inference from how the emulator solved adjacent problems, not a documented statement. It is also a ten-minute experiment. *Assumption: it does not work without DNS plumbing we would own.* ADR-0011 is written on that assumption, and the assumption is what keeps the BEAM cluster off the emulator.
+- **How much memory does the full local stack need?** The emulator's published footprint describes the emulator process alone, not the emulator plus a Kubernetes node plus a broker plus Postgres plus the application containers. *Assumption: several GB, above Docker Desktop's default allocation.* Worth measuring before the one-command local bring-up is promised to anyone.
+
 ### How this maps to the rollout phases
 
 The PRD's phases are a sensible delivery order and this spec doesn't change them. Phase 0 builds the skeleton, supervision trees, gateway, Postgres and Kafka wiring, metrics baseline and CI. Phase 1 delivers the happy path for the Default country only, with no promo. Phase 2 adds the €20 and all five money-safety tests. Phase 3 adds the country rule sets and the self-exclusion registry checks. Phase 4 is hardening: the timeout and re-poll path, manual-review escalation, the partition test, load testing, tracing and runbooks. Phase 5 is a single feature-flagged country with a kill-switch on grants.
+
+The document and deployment work added by this amendment does not disturb that order. The deployment paths belong with Phase 0, since they are the local environment everything else is built in. Identity Documents belong with Phase 1, alongside the happy path they are part of; encryption and the retention sweep belong with Phase 4's hardening, next to ticket `14`, which already carries the erasure and data-protection criteria they satisfy.
 
 Two ordering constraints are worth stating explicitly, because getting them wrong is expensive:
 

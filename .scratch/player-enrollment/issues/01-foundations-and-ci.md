@@ -14,4 +14,4 @@
 - [ ] A metrics endpoint exists and exports BEAM internals: per-process mailbox length, run-queue depth, memory.
 - [ ] Logs are structured JSON, and a correlation id supplied on a request appears on every line emitted while handling it.
 - [ ] Trace context is propagated, with one span per inbound request.
-- [ ] Log redaction is in place and tested, so fields that later carry identity data cannot be emitted.
+- [ ] Log redaction is in place and tested, so fields that later carry identity data cannot be emitted. This is what 14 and 20 rely on for the guarantee that no Identity Document and no Upload Grant ever reaches a log.

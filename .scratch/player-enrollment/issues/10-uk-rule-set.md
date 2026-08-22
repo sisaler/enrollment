@@ -13,3 +13,4 @@
 - [ ] Promo terms and conditions are shown before the Player accepts the offer.
 - [ ] **Registry unavailability never lets a Player through as though clear** — the Enrollment waits or escalates, and failing open is explicitly tested against.
 - [ ] The registry adapter is bound at the seam and shaped so other jurisdictions reuse it rather than reinventing it.
+- [ ] The UK rule set declares its required Identity Documents and its Retention Window, alongside the fields it already carries. Consumed by 20 and 23; declared here so a jurisdiction is defined in one place.

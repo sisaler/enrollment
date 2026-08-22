@@ -4,9 +4,10 @@
 |---|---|
 | **Status** | Draft v1.0 (greenfield) |
 | **Owner** | Platform / Growth Engineering |
-| **Last updated** | 2026-08-19 |
+| **Last updated** | 2026-08-22 |
 | **Reviewers** | Compliance, Payments, Security (AppSec), SRE |
-| **Target runtime** | Erlang/OTP on AWS EKS (multi-AZ), Kafka (MSK), Postgres (RDS) |
+| **Target runtime** | Erlang/OTP on AWS EKS (multi-AZ), Kafka (MSK), Postgres (RDS), object storage (S3) |
+| **Local environments** | docker-compose (daily loop) · CloudFormation against a local AWS emulator (infrastructure-as-code) · kind/k3d (Kubernetes-shaped behaviour). No path here deploys to real AWS. See ADR-0011 |
 
 > **Terminology note / assumption.** This PRD uses **"player"** for the enrolling user. If the business unit is rideshare "drivers," the flow shape is identical; only the third-party checks (identity/right-to-work vs. identity/AML/self-exclusion) differ. Substitute freely.
 
@@ -19,6 +20,7 @@ New users must be able to enroll, prove they are who they claim, pass a jurisdic
 The platform must:
 - Authenticate via **Google OAuth2 / OpenID Connect**.
 - Run an **asynchronous third-party background check** whose result arrives later via **webhook**.
+- Collect the **Identity Documents** the check requires, uploaded by the player directly to object storage and never routed through this system.
 - Drive a **country-specific enrollment state machine**.
 - Grant the €20 promo **exactly once**, only to eligible players, only after successful enrollment.
 - Be **event-driven**: status changes propagate via Kafka; independent workers react (grant promo, send email).
@@ -28,6 +30,7 @@ The platform must:
 1. **The €20 is real money.** Any double-grant, replay, or spoofed "APPROVED" webhook is direct financial loss and a fraud vector. Idempotency and webhook authentication are not "nice to have."
 2. **This is a regulated flow.** In several jurisdictions a welcome bonus is *restricted or prohibited* (e.g. Germany under GlüStV 2021). "Country differences" is a compliance requirement, not a UX preference. Shipping a promo into a country that bans it is a licensing risk.
 3. **The background check is asynchronous and owned by a third party.** The result may take seconds or hours, may never arrive, or may arrive twice. The system must tolerate all three.
+4. **Identity Documents are the most sensitive data this system touches.** A passport scan leaking is materially worse than a status field leaking. They are encrypted before they leave the process, never logged, and deleted on a schedule — none of which is optional, and all of which must be provable by test rather than asserted in a document.
 
 ---
 
@@ -97,6 +100,18 @@ Representative stories:
 - **FR-10** Webhook processing MUST be **authenticated** (provider HMAC signature) and **idempotent** on the provider event id.
 - **FR-11** A **scheduled job** MUST enforce a KYC timeout (default 24h, country-configurable): if no result arrives, the system re-polls the provider and, on continued silence, routes the player to manual review.
 
+### 5.3a Identity Documents
+- **FR-11a** While a Background Check is running, the system MUST tell the player which Identity Documents their jurisdiction requires. The required set is part of the country rule set, not code.
+- **FR-11b** The system MUST issue an **Upload Grant** — a short-lived, single-use permission bound to one player and one document slot — allowing the player to upload directly to the Document Store. Document bytes MUST NOT pass through this system.
+- **FR-11c** The Upload Grant MUST constrain content type and maximum size, enforced by the store rather than by our validation alone.
+- **FR-11d** Document arrival MUST be confirmed by the store's own object-created notification, never by trusting the client's claim to have uploaded.
+- **FR-11e** Every Identity Document MUST be encrypted by this system before it leaves the process, under a per-document data key wrapped by a master key held in a secret store. Only ciphertext reaches the Document Store.
+- **FR-11f** The system MUST make a stored document retrievable to the check provider running that specific check, and to no other check or player.
+- **FR-11g** A player MUST be able to replace a document they uploaded in error.
+- **FR-11h** Documents MUST be deleted once the jurisdiction's **Retention Window** has passed. An unspecified jurisdiction gets the shortest supported window, never the longest.
+
+Documents do **not** add a state to the enrollment journey. The check starts as it does today; the provider withholds its result until the documents it requires have arrived, and FR-11's timeout already covers the case where they never do.
+
 ### 5.4 Country-Specific Flow
 - **FR-12** The enrollment flow MUST vary by country, driven by a declarative rule set (not code forks). At launch:
   - **UK** — identity + age verification; GAMSTOP self-exclusion check; promo permitted with T&C display.
@@ -149,6 +164,7 @@ flowchart TB
     kycp([KYC provider<br/>Onfido / Jumio]):::ext
     selfex([Self-exclusion<br/>GAMSTOP / OASIS / DGOJ]):::ext
     email([Email<br/>SES / SendGrid]):::ext
+    docs([Document Store<br/>S3]):::ext
 
     subgraph EKS["AWS EKS (multi-AZ) — BEAM cluster via libcluster"]
         gw["(1) enrollment_gateway<br/>Cowboy: /oauth2/callback, /enroll, /webhooks/kyc"]
@@ -169,6 +185,8 @@ flowchart TB
     orch --> store
     orch --> sched
     kyc <-. check + webhook .-> kycp
+    kyc -. upload grant + encrypted document .-> docs
+    docs -. object created .-> gw
     kyc -. eligibility .-> selfex
     store --> kafka
     kafka --> promo
@@ -188,9 +206,9 @@ Cross-cutting: `prometheus.erl` → Prometheus → Grafana; structured JSON logs
 | 1 | `enrollment_gateway` | Cowboy handlers | OAuth2 callback, `/enroll`, KYC webhook receiver (HMAC verify) |
 | 2 | `enrollment_orchestrator` | `gen_statem` + dynamic `supervisor` | One state machine per enrolling player; drives the journey |
 | 3 | `country_rules` | library module | Declarative per-country config: required checks, timeout, promo-eligibility |
-| 4 | `kyc_service` | `gen_server` | Start provider check; translate webhook results; retry provider calls |
+| 4 | `kyc_service` | `gen_server` | Start provider check; translate webhook results; retry provider calls; mint Upload Grants, encrypt Identity Documents, hand them to the provider |
 | 5 | `player_store` | `gen_server` + Postgres | Event-sourced player status; source of truth; publishes status events |
-| 6 | `scheduler` | `gen_server` + timers | Scheduled jobs: KYC timeout, re-poll, promo expiry |
+| 6 | `scheduler` | `gen_server` + timers | Scheduled jobs: KYC timeout, re-poll, promo expiry, Retention Window sweep over Identity Documents |
 | 7 | `promo_service` | `gen_server` (Kafka consumer via brod) | Grant €20 exactly once, idempotent, country-gated |
 | 8 | `notification_service` | Kafka consumer (brod) | Send localized welcome email, idempotent + retried |
 
@@ -291,9 +309,9 @@ Player status = fold over `player_events` ordered by `seq` (replayable on restar
 - **NFR-2 Idempotency.** All external-input handlers (OAuth callback, webhook, Kafka consumers) idempotent on a natural key. Target: **0** double-grants.
 - **NFR-3 Webhook security.** HMAC signature verification mandatory; reject + count unsigned/invalid; provider IP allow-list; replay-protection via event-id store.
 - **NFR-4 Metrics (Prometheus/Grafana).** Funnel counters per state; `kyc_result_seconds` histogram; `promo_grant_conflicts_total`; `webhook_auth_failures_total`; `welcome_email_delivered_total`; BEAM internals (per-process **mailbox length**, run-queue, memory) — the leading overload indicators.
-- **NFR-5 Structured logging.** JSON logs with `player_id`, `check_id`, `event_id`, `country`, correlation/trace id on every line. No PII beyond what compliance permits; identity documents never logged.
+- **NFR-5 Structured logging.** JSON logs with `player_id`, `check_id`, `event_id`, `country`, correlation/trace id on every line. No PII beyond what compliance permits; **Identity Documents never logged at any level, and a test proves it**.
 - **NFR-6 Tracing.** OpenTelemetry spans across gateway → orchestrator → services → Kafka consumers, one trace per enrollment.
-- **NFR-7 Data protection (GDPR).** Identity/background data encrypted at rest; retention + right-to-erasure honored; per-jurisdiction data-residency respected.
+- **NFR-7 Data protection (GDPR).** Identity/background data encrypted at rest — for Identity Documents this is **application-level envelope encryption performed before the data leaves the process**, not server-side encryption performed by the storage provider (ADR-0010). Retention is enforced by a sweep this system owns, not by storage lifecycle rules. Right-to-erasure removes Identity Documents alongside other personal data. Per-jurisdiction data residency respected.
 - **NFR-8 Scalability.** One lightweight `gen_statem` per enrolling player; dynamic supervisor + cluster-wide registry (`syn`) locate a player's process across nodes. Target: 50k concurrent enrollments/node.
 - **NFR-9 Availability.** Multi-AZ; graceful handling of a lost node (players re-hydrate from `player_store`). **Split-brain must not double-grant** — the DB unique constraint is the backstop; consensus (`ra`) considered for the promo authority if scale demands.
 
@@ -311,6 +329,7 @@ Testing this system means testing the **failure paths**, not the happy path. Hap
 | Integration (failure) | Common Test + mock provider | webhook **replay** grants once; **spoofed HMAC** rejected; provider **timeout** → scheduled re-poll → manual review |
 | Integration (crash) | Common Test | kill orchestrator mid-flow → restart replays state → no lost/duplicate promo |
 | Multi-node | Common Test (nodes) | network partition during grant → still exactly one €20 |
+| Smoke (deployed) | one scripted run against docker-compose | one player enrolled end-to-end against real containers — proves the adapters speak the wire protocols the fakes stand in for. Own trigger, not per-commit |
 
 **Non-negotiable test cases (money/fraud safety):**
 1. **Duplicate webhook** — same `provider_event_id` twice → status changes once, €20 granted once.
@@ -333,11 +352,11 @@ flowchart TB
 
 ## 10. Rollout Plan
 
-- **Phase 0 — Skeleton.** OTP umbrella project; supervision trees; Cowboy gateway; Kafka + Postgres wired; metrics/logging baseline; CI with Common Test + Testcontainers.
-- **Phase 1 — Happy path, one country (Default).** OAuth2, enroll, KYC (one provider, sandbox), webhook, status events, welcome email. No promo yet.
+- **Phase 0 — Skeleton.** OTP umbrella project; supervision trees; Cowboy gateway; Kafka + Postgres wired; metrics/logging baseline; CI with Common Test + Testcontainers; the three local environments (compose loop, CloudFormation templates against the emulator, kind/k3d manifests) and the smoke test that runs against the compose stack.
+- **Phase 1 — Happy path, one country (Default).** OAuth2, enroll, KYC (one provider, sandbox), Identity Document upload via Upload Grant, webhook, status events, welcome email. No promo yet.
 - **Phase 2 — Promo (eligible country).** €20 grant, idempotency, promo Kafka path, all money-safety tests green.
 - **Phase 3 — Country rules.** UK/Germany/Spain flows via `country_rules`; Germany promo-prohibition enforced; self-exclusion registry checks.
-- **Phase 4 — Hardening.** Scheduled timeout/re-poll, manual-review escalation, split-brain test, load test to NFR-8 target, tracing, runbooks, alerting.
+- **Phase 4 — Hardening.** Scheduled timeout/re-poll, manual-review escalation, split-brain test, load test to NFR-8 target, envelope encryption and the Retention Window sweep, tracing, runbooks, alerting.
 - **Phase 5 — Limited launch.** One country live, feature-flagged, with kill-switch on promo grants.
 
 ---
@@ -370,7 +389,8 @@ flowchart TB
 | KYC / background | Onfido, Jumio, Veriff | async, webhook result; sandbox for tests |
 | Self-exclusion | GAMSTOP (UK), OASIS (DE), DGOJ (ES) | mandatory per jurisdiction; gate enrollment |
 | Email | AWS SES, SendGrid | idempotent send, retry with backoff |
-| Infra | AWS EKS, MSK (Kafka), RDS (Postgres) | multi-AZ |
+| Document Store | AWS S3 | Upload Grants (presigned PUT), object-created notification on arrival; holds only ciphertext |
+| Infra | AWS EKS, MSK (Kafka), RDS (Postgres), S3 | multi-AZ. Described in real CloudFormation. Locally the templates run against an emulator — **the broker is deliberately not described in CloudFormation**, because the emulator has no MSK provisioner and such a stack reports success with no broker created (ADR-0011) |
 
 > Provider and regulatory names are illustrative and MUST be confirmed with Compliance/Legal for each launch country before implementation — regulations change and vary by license.
 
@@ -386,3 +406,4 @@ flowchart TB
 - `libcluster` — BEAM node discovery on Kubernetes.
 - `prometheus.erl` / OpenTelemetry — metrics + tracing.
 - `ra` — Raft consensus (optional, for a strongly-consistent promo authority).
+- `erlcloud` — AWS client for the Document Store adapter (custom endpoint, path-style addressing).
