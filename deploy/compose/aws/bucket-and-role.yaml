@@ -1,0 +1,81 @@
+AWSTemplateFormatVersion: "2010-09-09"
+
+Description: >-
+  A bucket and the role that reads from it. Real CloudFormation, with no
+  emulator-specific dialect anywhere: what is written here is what would be
+  submitted to AWS. This is a sandbox exercise, not the description of this
+  system's infrastructure -- ticket 24 takes these two resources and makes them
+  that.
+
+Parameters:
+  BucketName:
+    Type: String
+    Description: >-
+      Passed in rather than generated, because a template that names its own
+      bucket cannot be provisioned twice and the second run is the interesting
+      one.
+
+Resources:
+  # Stands in for the Document Store that holds Identity Documents. The
+  # properties below are the ones ticket 22 and ticket 23 will care about, and
+  # they are declared here to learn the shape of declaring them.
+  DocumentBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketName: !Ref BucketName
+      # Declared, and not what makes the guarantee true. Every Identity Document
+      # is encrypted by the application before it leaves the process (ADR-0010);
+      # this is documentary, and on the emulator it is metadata only -- no bytes
+      # are encrypted at rest here.
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      # The Retention Window, expressed where an auditor would look for it. The
+      # sweep owned by `scheduler` is the enforcement mechanism and the one that
+      # can be tested -- see ADR-0006 -- and on the emulator this rule is stored
+      # as XML and never executed, which is exactly why the sweep is the
+      # authority.
+      LifecycleConfiguration:
+        Rules:
+          - Id: shortest-supported-retention-window
+            Status: Enabled
+            ExpirationInDays: 30
+
+  # The role an application assumes to reach the bucket. On the emulator this
+  # role is created but never enforced: policy evaluation is off by default, so
+  # every call succeeds whatever this document says.
+  DocumentReaderRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: ec2.amazonaws.com
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: read-documents
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action:
+                  - s3:GetObject
+                  - s3:PutObject
+                  - s3:DeleteObject
+                Resource: !Sub "${DocumentBucket.Arn}/*"
+
+Outputs:
+  BucketArn:
+    Description: The bucket's ARN, resolved by CloudFormation rather than assembled by hand.
+    Value: !GetAtt DocumentBucket.Arn
+  RoleName:
+    Description: The role's name, which is what the assertions describe.
+    Value: !Ref DocumentReaderRole

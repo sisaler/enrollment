@@ -2,6 +2,16 @@
 
 Every application, Postgres and Kafka, on one command. This is the daily loop, and the environment every later deployment ticket is compared against.
 
+## Running it without Docker
+
+One node, all eight applications, in a shell:
+
+```sh
+./rebar3 shell
+```
+
+The gateway is on `localhost:8080` and the metrics port on `localhost:9091`. No cluster, no Postgres and no Kafka — it is a cluster of one, which is what `config/shell.sys.config` describes. Everything below needs Docker instead.
+
 ## Prerequisites
 
 Docker, and nothing else. No Erlang, no rebar3, no AWS account, no `.env` file, and nothing to edit — a clean clone works as it stands, on Apple Silicon and on Intel alike.
@@ -29,8 +39,11 @@ Ten containers. Postgres, one Kafka broker, and each of the eight applications a
 | | Reachable from the host | Reachable inside the stack |
 |---|---|---|
 | gateway | `localhost:8080` | `enrollment_gateway:8080` |
+| metrics (every node) | not published | `<service>:9091/metrics` |
 | Postgres | `localhost:55432` | `postgres:5432` |
 | Kafka | `localhost:29092` | `kafka:9092` |
+
+The metrics port is deliberately unpublished. Every node serves `/metrics` on it, including the seven that answer no external traffic, because mailbox length, run-queue depth and memory are properties of a node — but metrics reveal traffic shape and internal process names, so nothing outside the stack network reaches it.
 
 Postgres is published on 55432 rather than 5432 because 5432 is a port developers already have something on. Kafka advertises two listeners for the same reason a local Kafka is usually broken: a client is told the broker's real address and reconnects to it, and the right address differs depending on which side of the Docker network the client is on.
 
@@ -76,4 +89,14 @@ The numbers from a real run are in `FOOTPRINT.md`, alongside what they mean for 
 - **No sign-in.** Ticket `19` asks for a developer to complete a sign-in against the gateway; Google OIDC arrives with `03`, and the gateway currently answers `/health` and `/metrics` only.
 - **Nothing connects to Postgres or Kafka.** They are up, healthy and reachable, and the applications will reach them from `04` onwards. No `DATABASE_URL` is passed today because nothing would read it.
 - **No Player processes.** The cluster registry that locates them is here and proven; the `gen_statem` it will hold arrives with `04`.
-- **No metrics, dashboards or AWS emulator.** Those are `28`, which extends this stack rather than forking it.
+- **No tracing.** The gateway produces one span per request and its logs carry `trace_id` beside the correlation id, but nothing exports the spans yet.
+
+## The platform sandbox
+
+Prometheus, Grafana and an AWS emulator extend this stack rather than forking it:
+
+```sh
+docker compose -f deploy/compose/compose.yaml -f deploy/compose/sandbox.yaml up -d
+```
+
+Grafana is on <http://localhost:3000> and opens on a live BEAM runtime dashboard. What that exercise taught, including two traps worth knowing before writing any infrastructure code, is in `SANDBOX.md`.

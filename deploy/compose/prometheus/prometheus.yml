@@ -1,0 +1,50 @@
+# Scrape configuration for the local stack.
+#
+# One job, eight targets: every node in the cluster, on the port
+# `enrollment_cluster_admin' binds. Seven of the eight run no gateway and answer
+# no external traffic; they are scraped anyway, because mailbox length,
+# run-queue depth and memory are properties of a node rather than of a request,
+# and a target list covering only the node with an HTTP listener would show one
+# eighth of the system while giving no hint that it was doing so.
+#
+# The targets are listed rather than discovered. Docker's embedded DNS would
+# resolve the cluster's shared alias to all eight addresses, but Prometheus
+# would then label each target with an address that changes every time the
+# stack restarts -- and a graph that cannot name the node it is drawing is a
+# graph nobody can act on. The names below are stable and are what the
+# dashboard's legend shows.
+
+global:
+  scrape_interval: 5s
+  # Deliberately short. This stack exists to be watched while something is
+  # happening to it, and a fifteen-second default makes a thirty-second load
+  # test two points on a line.
+  evaluation_interval: 15s
+
+scrape_configs:
+  - job_name: enrollment
+    metrics_path: /metrics
+    static_configs:
+      - targets:
+          - enrollment_gateway:9091
+          - enrollment_orchestrator:9091
+          - player_store:9091
+          - country_rules:9091
+          - kyc_service:9091
+          - promo_service:9091
+          - notification_service:9091
+          - scheduler:9091
+    relabel_configs:
+      # `instance' defaults to `host:port', which puts the same `:9091' on every
+      # series and makes every legend entry longer than the name in it.
+      - source_labels: [__address__]
+        regex: "([^:]+):.*"
+        target_label: instance
+        replacement: "$1"
+
+  # Prometheus scrapes itself. Not decoration: when a panel is empty the first
+  # question is whether the scrape is happening at all, and this is where that
+  # is answered.
+  - job_name: prometheus
+    static_configs:
+      - targets: [localhost:9090]

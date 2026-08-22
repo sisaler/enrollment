@@ -1,0 +1,16 @@
+# Where Grafana looks for dashboards, which is a directory in this repository.
+#
+# `allowUiUpdates: false` is the load-bearing line. With it, a dashboard edited
+# in the browser cannot be saved over the provisioned one -- so the file stays
+# the source of truth and an edit that matters has to be committed to survive
+# the next container rebuild.
+apiVersion: 1
+
+providers:
+  - name: enrollment
+    type: file
+    disableDeletion: true
+    allowUiUpdates: false
+    options:
+      path: /var/lib/grafana/dashboards
+      foldersFromFilesStructure: false

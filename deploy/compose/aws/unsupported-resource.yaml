@@ -1,0 +1,29 @@
+AWSTemplateFormatVersion: "2010-09-09"
+
+Description: >-
+  A template that goes green having created nothing. It exists to be run, once,
+  so that the failure mode is learned here -- where it is cheap -- rather than
+  in ticket 24, where a stack reporting CREATE_COMPLETE would be taken as proof
+  that the infrastructure exists.
+
+  The emulator has no MSK provisioner at all. It accepts the resource below,
+  gives it a stub ARN and reports the stack complete. `aws kafka list-clusters`
+  then returns nothing, because nothing was created.
+
+  This is why every template in this repository is asserted by describing the
+  resources it created, never by reading stack status, and why the broker is
+  deliberately not described in CloudFormation.
+
+Resources:
+  BrokerThatWillNotExist:
+    Type: AWS::MSK::Cluster
+    Properties:
+      ClusterName: enrollment-sandbox
+      KafkaVersion: "3.7.x"
+      NumberOfBrokerNodes: 3
+      BrokerNodeGroupInfo:
+        InstanceType: kafka.m5.large
+        ClientSubnets:
+          - subnet-11111111
+          - subnet-22222222
+          - subnet-33333333

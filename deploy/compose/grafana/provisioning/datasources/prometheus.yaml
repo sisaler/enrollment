@@ -1,0 +1,20 @@
+# The datasource, provisioned from this file rather than clicked together in the
+# UI. A datasource configured by hand lives in Grafana's database, which is a
+# container volume, and disappears the first time somebody runs `down -v`.
+apiVersion: 1
+
+datasources:
+  - name: Prometheus
+    # Pinned. Grafana generates a uid when one is not given, and the dashboard
+    # JSON in this repository names its datasource by uid -- so a generated one
+    # would differ per install and every panel would open with "datasource not
+    # found".
+    uid: prometheus
+    type: prometheus
+    access: proxy
+    url: http://prometheus:9090
+    isDefault: true
+    # Must agree with prometheus.yml's scrape_interval, or Grafana's `$__rate_interval`
+    # computes windows shorter than the data it is drawing from.
+    jsonData:
+      timeInterval: 5s

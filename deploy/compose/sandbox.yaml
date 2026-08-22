@@ -1,0 +1,189 @@
+# The platform sandbox: somewhere to learn the tools now, against real telemetry.
+#
+#   docker compose -f deploy/compose/compose.yaml -f deploy/compose/sandbox.yaml up -d
+#
+# This file *extends* the stack in compose.yaml rather than replacing it. A
+# parallel stack drifts, and then it teaches a system that does not exist. Bring
+# both files up together and the eight applications are the same eight
+# containers the daily loop runs, with Prometheus, Grafana and an AWS emulator
+# beside them.
+#
+# Nothing in the delivery plan may depend on anything in this file. If something
+# here turns out to be load-bearing it belongs in 24 or 26.
+#
+# See SANDBOX.md in this directory for what was learned from it.
+
+name: enrollment
+
+services:
+  # ----------------------------------------------------------------
+  # Metrics
+  # ----------------------------------------------------------------
+  prometheus:
+    image: prom/prometheus:v3.5.0
+    restart: unless-stopped
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      # Short, because nothing here is worth keeping. This is a stack that gets
+      # torn down; a long retention only makes `down -v` slower.
+      - --storage.tsdb.retention.time=6h
+      - --web.enable-lifecycle
+    volumes:
+      - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus-data:/prometheus
+    ports:
+      - "9090:9090"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O - http://127.0.0.1:9090/-/healthy >/dev/null"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  grafana:
+    image: grafana/grafana:12.0.2
+    restart: unless-stopped
+    environment:
+      # Anonymous access with the Admin role. This is a laptop, the data is BEAM
+      # counters, and a login screen between an engineer and the graph they came
+      # to look at buys nothing here. It is the one setting in this stack that
+      # would be indefensible anywhere else.
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Admin
+      GF_AUTH_DISABLE_LOGIN_FORM: "true"
+      # Straight to the dashboard rather than to an empty home page.
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/beam-runtime.json
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+    volumes:
+      # Provisioning and dashboards are mounted read-only from the repository.
+      # A dashboard clicked together in the UI lives in Grafana's database, and
+      # its database is a container volume that `down -v` removes.
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana-data:/var/lib/grafana
+    ports:
+      - "3000:3000"
+    depends_on:
+      prometheus:
+        condition: service_healthy
+
+  # ----------------------------------------------------------------
+  # Load
+  # ----------------------------------------------------------------
+  #
+  # Started only when asked for:
+  #
+  #   docker compose -f ... -f ... --profile load up -d loadgen
+  #
+  # It is behind a profile because a stack that is always under load has no idle
+  # baseline, and the footprint measurement in FOOTPRINT.md needs one.
+  loadgen:
+    image: curlimages/curl:8.14.1
+    restart: unless-stopped
+    profiles: [load]
+    depends_on:
+      enrollment_gateway:
+        condition: service_healthy
+    environment:
+      # Parallel connections held open against the gateway.
+      CONCURRENCY: ${LOADGEN_CONCURRENCY:-32}
+      # Requests each connection makes before it is re-established. The health
+      # endpoint is cheap, so the cost that dominates a naive loop is forking a
+      # curl per request in this container rather than anything the gateway
+      # does -- the load generator becomes its own bottleneck and the graphs
+      # barely move. Handing curl a long list of URLs makes it reuse one
+      # connection for all of them, which is what turns this into load on the
+      # gateway instead of load on the loop.
+      REQUESTS_PER_CONNECTION: ${LOADGEN_REQUESTS_PER_CONNECTION:-500}
+      TARGET: http://enrollment_gateway:8080/health
+    entrypoint:
+      - sh
+      - -c
+      - |
+        urls=""
+        i=0
+        while [ "$$i" -lt "$$REQUESTS_PER_CONNECTION" ]; do
+          urls="$$urls $$TARGET"
+          i=$$((i + 1))
+        done
+        echo "hammering $$TARGET over $$CONCURRENCY connections, $$REQUESTS_PER_CONNECTION requests each"
+        while true; do
+          i=0
+          while [ "$$i" -lt "$$CONCURRENCY" ]; do
+            # shellcheck disable=SC2086  # word splitting is how the URL list is passed
+            curl -s -o /dev/null --max-time 60 $$urls &
+            i=$$((i + 1))
+          done
+          wait
+        done
+
+  # ----------------------------------------------------------------
+  # AWS, via the emulator
+  # ----------------------------------------------------------------
+  #
+  # Pinned, deliberately. floci ships roughly fifteen merges a day and its own
+  # README pins a version older than its current release; `latest` is not a
+  # stable target and a stack that moved under us would teach us whatever it
+  # happened to be that morning.
+  #
+  # The BEAM cluster is never run here. See docs/adr/0011.
+  floci:
+    image: floci/floci:1.7.0
+    restart: unless-stopped
+    # Root, and the Docker socket. floci starts real containers for its
+    # Docker-backed services, so it needs the daemon that starts them. This is a
+    # security posture decision and not a footnote: anything that can reach that
+    # socket can start a privileged container on this host, which is root on the
+    # host. It is acceptable here because this file describes a laptop, and it
+    # is the reason nothing in the delivery plan is allowed to depend on it.
+    user: root
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - floci-data:/var/lib/localstack
+    ports:
+      # Every AWS API on one port, LocalStack-style.
+      - "4566:4566"
+    environment:
+      # IAM policy evaluation is off, which is floci's default and worth knowing
+      # rather than assuming: with it off every API call succeeds regardless of
+      # the policies attached to the caller. A template that provisions a role
+      # therefore proves the role exists, never that it grants what it says.
+      FLOCI_SERVICES_IAM_ENFORCEMENT_ENABLED: "false"
+      DEBUG: "0"
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:4566/_localstack/health >/dev/null"]
+      interval: 5s
+      timeout: 5s
+      retries: 40
+      start_period: 20s
+
+  # One-shot. Runs the CloudFormation exercise and exits:
+  #
+  #   docker compose -f ... -f ... run --rm awscli
+  #
+  # In a container because a clean clone is entitled to have no AWS CLI on the
+  # host -- the only prerequisite this stack has is Docker.
+  awscli:
+    image: amazon/aws-cli:2.27.0
+    profiles: [aws]
+    depends_on:
+      floci:
+        condition: service_healthy
+    environment:
+      AWS_ENDPOINT_URL: http://floci:4566
+      AWS_DEFAULT_REGION: eu-west-1
+      # The emulator accepts anything. Naming them `test` rather than something
+      # that looks real keeps anyone from wondering whether they are.
+      AWS_ACCESS_KEY_ID: test
+      AWS_SECRET_ACCESS_KEY: test
+      AWS_PAGER: ""
+    volumes:
+      - ./aws:/aws:ro
+    entrypoint: ["/bin/sh"]
+    command: ["/aws/provision.sh"]
+
+volumes:
+  prometheus-data:
+  grafana-data:
+  floci-data:
