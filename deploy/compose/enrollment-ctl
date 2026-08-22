@@ -22,7 +22,7 @@ fi
 
 # shellcheck disable=SC1091  # written at boot by entrypoint.sh
 . /tmp/enrollment.env
-export NODE_ADDRESS NODE_BASENAME LOG_LEVEL HTTP_PORT
+export NODE_ADDRESS NODE_BASENAME LOG_LEVEL HTTP_PORT ADMIN_PORT
 export CLUSTER_DISCOVERY_HOST CLUSTER_DISCOVERY_INTERVAL_MS ERLANG_COOKIE
 
 exec "/opt/enrollment/${ENROLLMENT_RELEASE}/bin/${ENROLLMENT_RELEASE}" "$@"

@@ -15,11 +15,6 @@
 
 -spec start(application:start_type(), term()) -> {ok, pid()} | {error, term()}.
 start(_StartType, _StartArgs) ->
-    %% Registered before the tree comes up so that the very first scrape after
-    %% boot already reports mailbox lengths. Registration is idempotent, which
-    %% matters because an application can be stopped and started again within
-    %% one running node.
-    ok = prometheus_registry:register_collector(enrollment_gateway_mailbox_collector),
     enrollment_gateway_sup:start_link().
 
 -spec stop(term()) -> ok.

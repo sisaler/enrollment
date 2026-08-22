@@ -16,7 +16,7 @@
 %%% anything to produce yet.
 %%% @end
 %%%-------------------------------------------------------------------
--module(enrollment_gateway_log_formatter_tests).
+-module(enrollment_cluster_log_formatter_tests).
 
 -include_lib("eunit/include/eunit.hrl").
 
@@ -85,7 +85,7 @@ event(Entry) ->
 
 format(Report) ->
     Event = #{level => info, msg => {report, Report}, meta => #{time => 0}},
-    iolist_to_binary(enrollment_gateway_log_formatter:format(Event, #{})).
+    iolist_to_binary(enrollment_cluster_log_formatter:format(Event, #{})).
 
 decode(Entry) ->
     json:decode(Entry).

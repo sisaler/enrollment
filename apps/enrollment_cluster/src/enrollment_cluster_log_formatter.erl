@@ -16,7 +16,7 @@
 %%%
 %%% 1. Structured data belongs in the report or in metadata, never interpolated
 %%%    into a message string. Only structured fields can be searched, and -- see
-%%%    the redaction pass in `enrollment_gateway_log_redact' -- only structured
+%%%    the redaction pass in `enrollment_cluster_log_redact' -- only structured
 %%%    fields can be reliably kept out of the log in the first place.
 %%%
 %%% 2. Formatting must never crash. A formatter that throws takes its handler
@@ -24,7 +24,7 @@
 %%%    unexplainable one. Unknown terms are rendered rather than rejected.
 %%% @end
 %%%-------------------------------------------------------------------
--module(enrollment_gateway_log_formatter).
+-module(enrollment_cluster_log_formatter).
 
 -export([format/2, check_config/1]).
 
@@ -60,7 +60,7 @@ format(#{level := Level, msg := Msg, meta := Meta}, Config) ->
 %% fails at boot rather than on the first log line during an incident.
 -spec check_config(logger:formatter_config()) -> ok | {error, term()}.
 check_config(Config) when is_map(Config) ->
-    enrollment_gateway_log_redact:check_config(Config);
+    enrollment_cluster_log_redact:check_config(Config);
 check_config(Config) ->
     {error, {invalid_formatter_config, ?MODULE, Config}}.
 
@@ -77,7 +77,7 @@ format_entry(Level, Msg, Meta, Config) ->
     %% "{code,<<\"secret\">>}" -- which is precisely the shape every OTP crash
     %% report carries process state in.
     Fields = maps:merge(message_fields(Msg), metadata_fields(Meta)),
-    Redacted = enrollment_gateway_log_redact:redact(Fields, Config),
+    Redacted = enrollment_cluster_log_redact:redact(Fields, Config),
     Base = #{
         <<"timestamp">> => timestamp(Meta),
         <<"level">> => atom_to_binary(Level, utf8)

@@ -154,10 +154,19 @@ start_node(Options) ->
     Args = ["-setcookie", atom_to_list(erlang:get_cookie()), "-pa" | code:get_path()],
     Started = Options#{longnames => true, connection => standard_io, args => Args},
     {ok, Peer, Name} = peer:start_link(Started),
+    %% Loaded before it is configured, and that order is load-bearing: loading an
+    %% application reads the environment out of its `.app' file and overwrites
+    %% anything set beforehand, so configuring first would silently have no
+    %% effect.
+    ok = peer:call(Peer, application, load, [enrollment_cluster]),
     %% Discovery is switched off on these nodes: this suite decides who is
     %% connected to whom, and a poller reaching for a name that does not resolve
     %% would only add noise.
     ok = peer:call(Peer, application, set_env, [enrollment_cluster, discovery_host, ""]),
+    %% Port 0, because a peer does not read config/test.sys.config and two peers
+    %% both binding the configured default would leave the second unable to
+    %% start the application at all.
+    ok = peer:call(Peer, application, set_env, [enrollment_cluster, admin_port, 0]),
     {ok, _} = peer:call(Peer, application, ensure_all_started, [enrollment_cluster]),
     {Peer, Name}.
 

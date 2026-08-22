@@ -35,7 +35,7 @@
                 %% This is why every release loads `enrollment_gateway' even
                 %% when it never starts it -- see the relx section of
                 %% rebar.config, and docs/adr/0012.
-                formatter => {enrollment_gateway_log_formatter, #{}}
+                formatter => {enrollment_cluster_log_formatter, #{}}
             }}
         ]}
     ]},
@@ -45,6 +45,8 @@
     ]},
 
     {enrollment_cluster, [
+        %% The port every node answers a scrape on. Never published to the host.
+        {admin_port, ${ADMIN_PORT}},
         %% The name that answers with the address of every node of this cluster.
         %% Empty means this node is a cluster of one, on purpose.
         {discovery_host, "${CLUSTER_DISCOVERY_HOST}"},

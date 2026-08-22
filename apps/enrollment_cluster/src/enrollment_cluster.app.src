@@ -3,20 +3,25 @@
 %% The ninth application in an umbrella that spec.md describes as eight. It is
 %% deliberately not a ninth *domain* boundary -- it holds no Enrollment
 %% behaviour and no rule of the business -- but the floor every node stands on:
-%% how a node finds the rest of the cluster, and how a process on one node is
-%% located from another. See docs/adr/0012.
+%% how a node finds the rest of the cluster, how a process on one node is
+%% located from another, how every node formats a log line, and the port every
+%% node answers a scrape on. See docs/adr/0012.
 %%
 %% Every release lists it, because a node that cannot join the cluster is not a
 %% node this system has a use for.
 {application, enrollment_cluster, [
-    {description, "Cluster membership and the registry that locates a Player's process"},
+    {description, "The floor every node stands on: membership, logging, metrics"},
     {vsn, "0.1.0"},
     {registered, [enrollment_cluster_sup, enrollment_cluster_discovery]},
     {mod, {enrollment_cluster_app, []}},
     %% `syn' is listed here rather than merely used, so the runtime refuses to
     %% start this application until the registry it wraps is already running.
-    {applications, [kernel, stdlib, syn]},
+    {applications, [kernel, stdlib, syn, cowboy, prometheus]},
     {env, [
+        %% The port the metrics listener binds. Never published to the host:
+        %% scrapes come from inside the cluster network. Tests set it to 0 so
+        %% the operating system picks a free port.
+        {admin_port, 9091},
         %% The name that answers with the address of every node that should be
         %% in this cluster: a shared network alias under compose, a headless
         %% service in Kubernetes. Empty means no discovery -- a single node,

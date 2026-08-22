@@ -87,10 +87,14 @@ listener_child_spec() ->
 %% The routing table, compiled once at boot rather than per request. '_' matches
 %% any host: the gateway sits behind an ingress that has already decided the
 %% request belongs to us.
+%%
+%% `/metrics' is deliberately absent. It is served by
+%% `enrollment_cluster_admin', on its own port, on every node -- including the
+%% seven that answer no external traffic. Keeping it here as well would mean
+%% publishing the one copy of it that sits on a port an ingress can reach.
 dispatch() ->
     cowboy_router:compile([
         {'_', [
-            {"/health", enrollment_gateway_health_h, []},
-            {"/metrics", enrollment_gateway_metrics_h, []}
+            {"/health", enrollment_gateway_health_h, []}
         ]}
     ]).

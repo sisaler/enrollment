@@ -52,9 +52,11 @@ export NODE_ADDRESS
 # neither the variable nor the shell it came from.
 LOG_LEVEL="$(echo "${LOG_LEVEL}" | tr '[:upper:]' '[:lower:]')"
 : "${HTTP_PORT:=8080}"
+: "${ADMIN_PORT:=9091}"
 : "${CLUSTER_DISCOVERY_HOST:=}"
 : "${CLUSTER_DISCOVERY_INTERVAL_MS:=5000}"
-export NODE_BASENAME LOG_LEVEL HTTP_PORT CLUSTER_DISCOVERY_HOST CLUSTER_DISCOVERY_INTERVAL_MS
+export NODE_BASENAME LOG_LEVEL HTTP_PORT ADMIN_PORT
+export CLUSTER_DISCOVERY_HOST CLUSTER_DISCOVERY_INTERVAL_MS
 
 # The deliberate exception. The distribution cookie authorises one node to run
 # arbitrary code on another, so a default would be a shipped credential that
@@ -87,6 +89,7 @@ quoted() { printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"; }
     echo "NODE_BASENAME=$(quoted "${NODE_BASENAME}")"
     echo "LOG_LEVEL=$(quoted "${LOG_LEVEL}")"
     echo "HTTP_PORT=$(quoted "${HTTP_PORT}")"
+    echo "ADMIN_PORT=$(quoted "${ADMIN_PORT}")"
     echo "CLUSTER_DISCOVERY_HOST=$(quoted "${CLUSTER_DISCOVERY_HOST}")"
     echo "CLUSTER_DISCOVERY_INTERVAL_MS=$(quoted "${CLUSTER_DISCOVERY_INTERVAL_MS}")"
     echo "ERLANG_COOKIE=$(quoted "${ERLANG_COOKIE}")"

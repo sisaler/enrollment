@@ -12,7 +12,7 @@
 %%% fix is a second listener on its own port, not authentication on this one.
 %%% @end
 %%%-------------------------------------------------------------------
--module(enrollment_gateway_metrics_h).
+-module(enrollment_cluster_metrics_h).
 
 -behaviour(cowboy_handler).
 

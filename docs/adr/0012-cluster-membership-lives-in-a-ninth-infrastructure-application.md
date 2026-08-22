@@ -1,6 +1,8 @@
-# Cluster membership lives in a ninth, infrastructural application
+# A ninth, infrastructural application holds what every node needs
 
-`enrollment_cluster` joins the eight applications ADR-0001 names. It holds no Enrollment behaviour and no rule of the business: only how a node finds the rest of the cluster, and how a process running on one node is located from another. Every release lists it, because a node that cannot join the cluster is not a node this system has a use for.
+`enrollment_cluster` joins the eight applications ADR-0001 names. It holds no Enrollment behaviour and no rule of the business, only what is true of a node whichever application it runs: how it finds the rest of the cluster, how a process on one node is located from another, how it formats a log line, and the port it answers a scrape on. Every release lists it, because a node missing any of those is not a node this system has a use for.
+
+Its name is narrower than its contents, which is a wart worth naming rather than a claim that logging is cluster membership. It is kept because renaming an application is churn in every release, every configuration file and every module prefix, and the honest description is one line in the `.app.src`.
 
 It is not a ninth domain boundary. ADR-0001 draws its boundaries so that a failing welcome email cannot roll back a granted Promo Credit; this one is drawn around the floor all eight stand on. The alternative was to put node discovery inside one of the eight, and since `deploy/compose/` runs each application as its own node, that node would have been the only one able to form a cluster.
 
@@ -14,8 +16,12 @@ Two consequences follow from reconstructing names rather than being told them. E
 
 `syn` is used as specified, and `enrollment_cluster_registry` is the only thing in the codebase that names it.
 
-## Every release loads the gateway without starting it
+## Logging and metrics are node-wide, so they live here
 
-`config/sys.config.src` points the logger at `enrollment_gateway_log_formatter`, so every node needs that module present, while only the gateway node needs an HTTP listener running. Each non-gateway release therefore lists `{enrollment_gateway, load}`: relx puts the modules in the release and the runtime never starts the application.
+Slice `01` put the log formatter, the redaction pass, the mailbox collector and the metrics handler in `enrollment_gateway`, because at that point the gateway was the only thing running. It is not any more: `deploy/compose/` runs each application as its own node, and seven of the eight answer no external traffic at all.
 
-This is a wart and is recorded as one. The structurally correct fix is to move log formatting — a node-wide concern, not the gateway's — into this application, which would rename modules that slice `01` shipped and tested. It is deferred rather than hidden.
+Both concerns are properties of a node rather than of the gateway. `config/sys.config.src` points every node's logger at the formatter, so every node needs it present. Mailbox length, run-queue depth and memory are the numbers worth watching on the BEAM, and a scrape target covering only the node with an HTTP listener would show one eighth of the system while giving no hint that it was doing so. So `enrollment_cluster` starts a small listener on every node, on its own port, serving `/metrics` and nothing else.
+
+That port is never published to the host and never routed by an ingress. Metrics reveal traffic shape, error rates and internal process names; the gateway's own port stays the only thing external traffic touches, and `/metrics` is deliberately absent from its routing table.
+
+An earlier revision of this decision left the four modules in `enrollment_gateway` and had every other release list `{enrollment_gateway, load}` — the modules present, the application never started. It worked, and it meant every node carried the gateway's HTTP code to obtain a log formatter. Moving the modules removed that entry from eight releases.

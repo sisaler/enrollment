@@ -7,7 +7,7 @@
 %%% written by people who are thinking about something else at the time, and one
 %%% missed line is a reportable incident. So it is enforced in exactly one
 %%% place -- the last step before a log entry is encoded, in
-%%% `enrollment_gateway_log_formatter'. Nothing can bypass it, because there is
+%%% `enrollment_cluster_log_formatter'. Nothing can bypass it, because there is
 %%% no other way for a line to become output.
 %%%
 %%% This is a plain module of pure functions: no process, no state, and it runs
@@ -21,7 +21,7 @@
 %%% matching on values.
 %%% @end
 %%%-------------------------------------------------------------------
--module(enrollment_gateway_log_redact).
+-module(enrollment_cluster_log_redact).
 
 -export([redact/2, check_config/1, denied_keys/0]).
 

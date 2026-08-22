@@ -5,11 +5,14 @@
 %%% job is to start other processes, watch them, and decide what happens when
 %%% one dies.
 %%%
-%%% It has one child, the discovery poller, and it has that child only when
-%%% discovery is configured. A node with no discovery host is a single node on
-%%% purpose -- a test run, a `rebar3 shell' -- and starting a poller that
-%%% resolves nothing would turn that into a stream of resolver failures in the
-%%% log of every developer who never asked for a cluster.
+%%% Two children. The metrics listener is unconditional: every node has one,
+%%% because the numbers it reports are properties of a node.
+%%%
+%%% The discovery poller is started only when discovery is configured. A node
+%%% with no discovery host is a single node on purpose -- a test run, a
+%%% `rebar3 shell' -- and starting a poller that resolves nothing would turn
+%%% that into a stream of resolver failures in the log of every developer who
+%%% never asked for a cluster.
 %%% @end
 %%%-------------------------------------------------------------------
 -module(enrollment_cluster_sup).
@@ -25,9 +28,9 @@ start_link() ->
 
 -spec init([]) -> {ok, {supervisor:sup_flags(), [supervisor:child_spec()]}}.
 init([]) ->
-    %% one_for_one: the poller is the only child, and any child added later
-    %% -- a membership metric, a split-brain reporter -- would fail for reasons
-    %% of its own and must not take discovery down with it.
+    %% one_for_one: the listener and the poller have nothing to do with each
+    %% other. A node whose discovery has crashed should still be answering
+    %% scrapes -- that is exactly the moment somebody is looking at them.
     %%
     %% 5 restarts in 60 seconds, deliberately generous compared with the
     %% gateway's. The realistic reason discovery dies is that the resolver was
@@ -40,7 +43,7 @@ init([]) ->
         intensity => 5,
         period => 60
     },
-    {ok, {SupFlags, discovery_child_specs()}}.
+    {ok, {SupFlags, [enrollment_cluster_admin:child_spec() | discovery_child_specs()]}}.
 
 %% ------------------------------------------------------------------
 %% Internal

@@ -22,7 +22,7 @@
 %%% the node-wide maximum below: the number that actually triggers an alert.
 %%% @end
 %%%-------------------------------------------------------------------
--module(enrollment_gateway_mailbox_collector).
+-module(enrollment_cluster_mailbox_collector).
 
 -behaviour(prometheus_collector).
 

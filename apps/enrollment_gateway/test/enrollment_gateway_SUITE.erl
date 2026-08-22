@@ -5,7 +5,9 @@
 %%% process, asserts that one module called another, or mocks anything we own
 %%% (see spec.md, "What makes a good test here"). Every assertion is on
 %%% something an outside observer could see: a response, a line in the log
-%%% output, a series in the metrics text, or a span handed to an exporter.
+%%% output, or a span handed to an exporter. The metrics text is asserted on by
+%%% enrollment_cluster_admin_SUITE, because the endpoint that serves it now runs
+%%% on every node rather than only on this one.
 %%% @end
 %%%-------------------------------------------------------------------
 -module(enrollment_gateway_SUITE).
@@ -24,7 +26,6 @@
 -export([correlation_id_from_the_request_appears_on_every_log_line/1]).
 -export([a_request_without_a_correlation_id_is_given_one/1]).
 -export([credentials_in_the_query_string_are_never_written_to_the_log/1]).
--export([metrics_endpoint_exports_beam_internals/1]).
 -export([one_span_per_request_continues_the_callers_trace/1]).
 -export([a_query_key_that_is_not_valid_utf8_does_not_defeat_redaction/1]).
 
@@ -34,7 +35,6 @@ all() ->
         correlation_id_from_the_request_appears_on_every_log_line,
         a_request_without_a_correlation_id_is_given_one,
         credentials_in_the_query_string_are_never_written_to_the_log,
-        metrics_endpoint_exports_beam_internals,
         one_span_per_request_continues_the_callers_trace,
         a_query_key_that_is_not_valid_utf8_does_not_defeat_redaction
     ].
@@ -100,7 +100,7 @@ init_per_testcase(Case, Config) ->
     ok = logger:add_handler(Case, logger_std_h, #{
         level => debug,
         config => #{type => {file, LogFile}},
-        formatter => {enrollment_gateway_log_formatter, #{}}
+        formatter => {enrollment_cluster_log_formatter, #{}}
     }),
     %% Each case starts from an empty set of spans, so a case can assert on
     %% exactly the spans its own request produced.
@@ -195,28 +195,6 @@ credentials_in_the_query_string_are_never_written_to_the_log(Config) ->
     %% Redaction has to be selective to be useful: a pass that blanked the whole
     %% map would also pass the assertion above while destroying the log's value.
     ?assertEqual(<<"abc123">>, maps:get(<<"state">>, Query)).
-
-%% Mailbox growth is the leading indicator of overload on the BEAM: a process
-%% that cannot keep up accumulates messages long before it runs out of memory or
-%% the node dies, so it is the signal that gives an on-call engineer time to act
-%% rather than a post-mortem. Run-queue depth and memory are the two that say
-%% whether the cause is CPU or allocation.
-metrics_endpoint_exports_beam_internals(Config) ->
-    {ok, {{_, Status, _}, Headers, Body}} = get(Config, "/metrics"),
-    ?assertEqual(200, Status),
-    ?assertEqual("text/plain; version=0.0.4", proplists:get_value("content-type", Headers)),
-    Exported = list_to_binary(Body),
-    lists:foreach(
-        fun(Metric) ->
-            ?assertNotEqual(nomatch, binary:match(Exported, Metric), {missing_metric, Metric})
-        end,
-        [
-            <<"erlang_vm_memory_bytes">>,
-            <<"erlang_vm_statistics_run_queues_length">>,
-            <<"erlang_vm_process_message_queue_length">>,
-            <<"erlang_vm_process_message_queue_length_max">>
-        ]
-    ).
 
 %% A trace is how one Enrollment is followed across the gateway, the
 %% orchestrator and the services that answer later -- including the ones that

@@ -8,7 +8,7 @@
     {vsn, "0.1.0"},
     {registered, [enrollment_gateway_sup]},
     {mod, {enrollment_gateway_app, []}},
-    {applications, [kernel, stdlib, crypto, cowboy, prometheus, opentelemetry_api]},
+    {applications, [kernel, stdlib, crypto, cowboy, enrollment_cluster, opentelemetry_api]},
     {env, [
         %% Overridden in config/sys.config, and set to 0 by tests so the OS
         %% picks a free port. Never hard-coded at a call site.
