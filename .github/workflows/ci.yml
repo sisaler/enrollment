@@ -86,12 +86,28 @@ jobs:
       - name: Common Test
         run: ./rebar3 ct
 
-      # Assembling the release exercises what nothing else does: that the
-      # applications resolve in dependency order and that config/sys.config
-      # parses. Both fail at boot in production if they are wrong, which is the
-      # worst place to find out.
-      - name: Assemble release
-        run: ./rebar3 release
+      # Assembling every release exercises what nothing else does: that each
+      # one's applications resolve in dependency order. That fails at boot in
+      # production if it is wrong, which is the worst place to find out -- and
+      # it is per release, so assembling only one would leave the other eight
+      # unchecked. Whether config/sys.config.src parses once the environment is
+      # substituted into it is checked by EUnit above, because until then it is
+      # not a file any of this can read.
+      - name: Assemble every release
+        run: |
+          for release in \
+            enrollment \
+            enrollment_gateway \
+            enrollment_orchestrator \
+            player_store \
+            country_rules \
+            kyc_service \
+            promo_service \
+            notification_service \
+            scheduler
+          do
+            ./rebar3 release -n "$release"
+          done
 
       # Common Test writes an HTML report per run. On a failure it is the
       # difference between reading the reason and re-running locally to guess.

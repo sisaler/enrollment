@@ -1,0 +1,69 @@
+%%% Runtime configuration for every enrollment release.
+%%%
+%%% A `.src' file, and the suffix is the whole point. relx substitutes `${VAR}'
+%%% from the environment into a *generated* copy at boot, leaving this file
+%%% untouched -- which is how configuration and secrets reach a running node
+%%% without being baked into an image or committed here. The same reasoning, and
+%%% the same trap, as config/vm.args.src.
+%%%
+%%% Every variable below must be set in the environment before the node starts.
+%%% An unset variable is substituted with nothing, which leaves a term that does
+%%% not parse and a node that refuses to boot -- loudly, at start, rather than
+%%% by running with a value nobody chose. deploy/compose/entrypoint.sh supplies
+%%% single-node defaults for exactly this reason.
+%%%
+%%% No secrets live here. The Definition of Done forbids it, and this file is
+%%% committed. Anything sensitive -- database credentials, the provider's HMAC
+%%% key, the Erlang distribution cookie -- arrives from the environment.
+[
+    {kernel, [
+        %% info by default, and configurable without a rebuild. The per-request
+        %% arrival line is logged at debug precisely so that this can be turned
+        %% down during an incident without drowning the thing being looked for
+        %% -- and turned down means an environment variable, not a deploy.
+        {logger_level, ${LOG_LEVEL}},
+        {logger, [
+            {handler, default, logger_std_h, #{
+                %% Standard output, because the platform runs in containers and
+                %% the collector reads stdout. Writing to a file inside a
+                %% container means logs that vanish with the container.
+                config => #{type => standard_io},
+                %% One JSON object per line, with the redaction pass applied.
+                %% Configured once, here, for every application in the umbrella:
+                %% no application has to know it exists, and none can opt out.
+                %%
+                %% This is why every release loads `enrollment_gateway' even
+                %% when it never starts it -- see the relx section of
+                %% rebar.config, and docs/adr/0012.
+                formatter => {enrollment_gateway_log_formatter, #{}}
+            }}
+        ]}
+    ]},
+
+    {enrollment_gateway, [
+        {http_port, ${HTTP_PORT}}
+    ]},
+
+    {enrollment_cluster, [
+        %% The name that answers with the address of every node of this cluster.
+        %% Empty means this node is a cluster of one, on purpose.
+        {discovery_host, "${CLUSTER_DISCOVERY_HOST}"},
+        %% Must agree with the basename in config/vm.args.src. Discovery learns
+        %% addresses and has to reconstruct node names from them exactly.
+        {node_basename, "${NODE_BASENAME}"},
+        {discovery_interval_ms, ${CLUSTER_DISCOVERY_INTERVAL_MS}}
+    ]},
+
+    {opentelemetry, [
+        %% Batch, not simple: a simple processor exports on the same path that
+        %% ends the span, making every request wait on the collector. Batching
+        %% keeps that cost off the request.
+        {span_processor, batch},
+        %% Deliberately nothing, until a deployment says otherwise. Spans are
+        %% still produced and still propagate through the system; they are just
+        %% not shipped anywhere. An environment that wants them sets
+        %% OTEL_TRACES_EXPORTER and the collector endpoint, which is where the
+        %% address of a collector belongs -- not in a committed file.
+        {traces_exporter, none}
+    ]}
+].

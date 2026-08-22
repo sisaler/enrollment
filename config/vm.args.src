@@ -11,7 +11,14 @@
 ## The node name. Must resolve to an address other nodes can reach, because
 ## cluster membership and the process registry that finds a Player's process on
 ## another node both depend on it.
--name enrollment@${NODE_ADDRESS}
+##
+## Both halves come from the environment. NODE_ADDRESS is the address this node
+## is reachable at -- its container address under compose, its pod address in
+## Kubernetes -- and NODE_BASENAME must match `node_basename' in
+## config/sys.config.src: discovery learns addresses and reconstructs node names
+## from them, so a node whose basename differs from its cluster's is a node
+## nobody can connect to.
+-name ${NODE_BASENAME}@${NODE_ADDRESS}
 
 ## Shared secret authorising one node to talk to another. Anyone holding it can
 ## join the cluster and run arbitrary code on it, so it is supplied from the

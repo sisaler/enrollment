@@ -1,0 +1,28 @@
+#!/bin/sh
+#
+# Runs the release start script of whichever release this container is, with the
+# environment the entrypoint worked out at boot.
+#
+# The start script regenerates vm.args and sys.config from their `.src' files on
+# every invocation, so it needs the same environment the boot did. A `docker
+# exec' inherits the container's declared variables but not the ones the
+# entrypoint computed -- the node's own address among them -- and running the
+# start script without them rewrites vm.args with an empty node name and then
+# reports that the node is not running.
+#
+#   docker compose exec enrollment_gateway enrollment-ctl remote_console
+#   docker compose exec enrollment_gateway enrollment-ctl eval 'nodes().'
+
+set -eu
+
+if [ ! -r /tmp/enrollment.env ]; then
+    echo "this container has not booted a release yet" >&2
+    exit 69
+fi
+
+# shellcheck disable=SC1091  # written at boot by entrypoint.sh
+. /tmp/enrollment.env
+export NODE_ADDRESS NODE_BASENAME LOG_LEVEL HTTP_PORT
+export CLUSTER_DISCOVERY_HOST CLUSTER_DISCOVERY_INTERVAL_MS ERLANG_COOKIE
+
+exec "/opt/enrollment/${ENROLLMENT_RELEASE}/bin/${ENROLLMENT_RELEASE}" "$@"

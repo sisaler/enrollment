@@ -1,0 +1,198 @@
+# The daily loop: every application, Postgres and Kafka, on one command.
+#
+#   docker compose -f deploy/compose/compose.yaml up --build -d
+#   docker compose -f deploy/compose/compose.yaml down -v
+#
+# Every value a container needs has a default in this file, so a clean clone
+# needs no `.env' and no editing. The defaults describe a local development
+# stack and nothing else -- the cookie and the database password below are
+# development values on purpose, and are the reason this file never describes
+# anything that is not a laptop.
+#
+# See README.md in this directory for what the stack does and does not yet do.
+
+# Named, so the containers are `enrollment-kafka-1' rather than being named
+# after whatever this directory happens to be called.
+name: enrollment
+
+# ------------------------------------------------------------------
+# What every application container shares
+# ------------------------------------------------------------------
+x-app: &app
+  build:
+    # The repository root: the build needs apps/, config/ and rebar3.
+    context: ../..
+    dockerfile: deploy/compose/Dockerfile
+  # One image, named once, so the eight services below build it once and start
+  # eight containers from it.
+  image: enrollment-local:dev
+  restart: unless-stopped
+  depends_on:
+    postgres:
+      condition: service_healthy
+    kafka:
+      condition: service_healthy
+  networks:
+    default:
+      aliases:
+        # Every application container answers to this name, so resolving it
+        # returns one address per node -- which is exactly what node discovery
+        # asks for, and the same shape a headless Service gives in Kubernetes.
+        - enrollment.cluster.local
+
+x-app-environment: &app-environment
+  # The shared secret that authorises one node to talk to another. Anyone
+  # holding it can run arbitrary code on every node in the cluster, which is why
+  # the image refuses to boot without it rather than shipping a default.
+  ERLANG_COOKIE: ${ERLANG_COOKIE:-local-development-cookie}
+  # Must match `node_basename' in config/sys.config.src, which it does by
+  # both of them defaulting to the same value.
+  NODE_BASENAME: enrollment
+  # Not `${LOG_LEVEL:-info}': this becomes a bare Erlang atom in the generated
+  # sys.config, and inheriting whatever the developer's shell exports is how
+  # eight containers come to refuse to boot at once. Turn it down with
+  # `LOG_LEVEL=debug docker compose ... up -d' by editing here, deliberately.
+  LOG_LEVEL: info
+  CLUSTER_DISCOVERY_HOST: enrollment.cluster.local
+  CLUSTER_DISCOVERY_INTERVAL_MS: "5000"
+
+services:
+  # ----------------------------------------------------------------
+  # Data services
+  # ----------------------------------------------------------------
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: enrollment
+      POSTGRES_USER: enrollment
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-enrollment}
+    ports:
+      # Published so that psql on the host can reach it. 5432 is a port
+      # developers already have something on, hence the offset.
+      - "55432:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      # The applications wait on this. `pg_isready' answers only once the server
+      # is accepting connections, which is later than the container being up.
+      test: ["CMD-SHELL", "pg_isready -U enrollment -d enrollment"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  kafka:
+    image: apache/kafka:4.1.0
+    restart: unless-stopped
+    environment:
+      # KRaft: one process that is both broker and controller. There is no
+      # ZooKeeper here and there is not meant to be -- Kafka removed it, and a
+      # local stack that still ran it would be teaching a system that no longer
+      # exists.
+      KAFKA_NODE_ID: "1"
+      KAFKA_PROCESS_ROLES: broker,controller
+      CLUSTER_ID: 4L6g3nShT-eMCtK--X86sw
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
+      KAFKA_LISTENERS: INTERNAL://:9092,CONTROLLER://:9093,HOST://:29092
+      # Two advertised listeners, and the reason is the single most common way a
+      # local Kafka is broken: a client connects to a bootstrap address, is told
+      # the broker's real address, and reconnects to that. A container must be
+      # told `kafka:9092'; a process on the host must be told `localhost:29092'.
+      # One listener cannot be both.
+      KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka:9092,HOST://localhost:29092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,INTERNAL:PLAINTEXT,HOST:PLAINTEXT
+      # One broker, so nothing can be replicated more than once. The defaults
+      # are 3 and would leave the internal topics permanently under-replicated.
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: "1"
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: "1"
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: "1"
+      # No rebalance delay: with one broker there is nothing to wait for, and
+      # the default three seconds is three seconds on every consumer start.
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: "0"
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "true"
+      # Bounded deliberately. The JVM will happily take a quarter of the host's
+      # memory, and the footprint of this stack is something the ticket asks us
+      # to be able to state.
+      KAFKA_HEAP_OPTS: -Xms256m -Xmx512m
+    ports:
+      - "29092:29092"
+    volumes:
+      - kafka-data:/var/lib/kafka/data
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - /opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092 >/dev/null
+      interval: 5s
+      timeout: 10s
+      retries: 30
+      start_period: 20s
+
+  # ----------------------------------------------------------------
+  # The eight applications, one container each
+  # ----------------------------------------------------------------
+  #
+  # Each runs its own release, so a crash in one is observably a crash in one:
+  # the container that dies is the application that failed. Co-locating them
+  # would make every failure look like a failure of everything.
+
+  enrollment_gateway:
+    <<: *app
+    command: ["enrollment_gateway"]
+    environment:
+      <<: *app-environment
+      HTTP_PORT: "8080"
+    ports:
+      # The only application port published to the host. Everything external
+      # enters through the gateway, here as in every other deployment.
+      - "8080:8080"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O - http://127.0.0.1:8080/health >/dev/null"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 10s
+
+  enrollment_orchestrator:
+    <<: *app
+    command: ["enrollment_orchestrator"]
+    environment: *app-environment
+
+  player_store:
+    <<: *app
+    command: ["player_store"]
+    environment: *app-environment
+
+  country_rules:
+    <<: *app
+    command: ["country_rules"]
+    environment: *app-environment
+
+  kyc_service:
+    <<: *app
+    command: ["kyc_service"]
+    environment: *app-environment
+
+  promo_service:
+    <<: *app
+    command: ["promo_service"]
+    environment: *app-environment
+
+  notification_service:
+    <<: *app
+    command: ["notification_service"]
+    environment: *app-environment
+
+  scheduler:
+    <<: *app
+    command: ["scheduler"]
+    environment: *app-environment
+
+networks:
+  default:
+    name: enrollment-local
+
+volumes:
+  postgres-data:
+  kafka-data:

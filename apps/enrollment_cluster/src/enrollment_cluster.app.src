@@ -1,0 +1,36 @@
+%% Application resource file for enrollment_cluster.
+%%
+%% The ninth application in an umbrella that spec.md describes as eight. It is
+%% deliberately not a ninth *domain* boundary -- it holds no Enrollment
+%% behaviour and no rule of the business -- but the floor every node stands on:
+%% how a node finds the rest of the cluster, and how a process on one node is
+%% located from another. See docs/adr/0012.
+%%
+%% Every release lists it, because a node that cannot join the cluster is not a
+%% node this system has a use for.
+{application, enrollment_cluster, [
+    {description, "Cluster membership and the registry that locates a Player's process"},
+    {vsn, "0.1.0"},
+    {registered, [enrollment_cluster_sup, enrollment_cluster_discovery]},
+    {mod, {enrollment_cluster_app, []}},
+    %% `syn' is listed here rather than merely used, so the runtime refuses to
+    %% start this application until the registry it wraps is already running.
+    {applications, [kernel, stdlib, syn]},
+    {env, [
+        %% The name that answers with the address of every node that should be
+        %% in this cluster: a shared network alias under compose, a headless
+        %% service in Kubernetes. Empty means no discovery -- a single node,
+        %% which is what a test run and a bare `rebar3 shell' are.
+        {discovery_host, ""},
+        %% The part of a node name before the `@'. Every node in the cluster
+        %% shares it, because an address is all discovery learns and a node name
+        %% has to be reconstructed from it exactly.
+        {node_basename, "enrollment"},
+        %% How often to re-resolve. Discovery is a poll rather than a
+        %% subscription because the resolver offers nothing to subscribe to, and
+        %% because re-running it is also what heals a connection that dropped.
+        {discovery_interval_ms, 5000}
+    ]},
+    {licenses, ["Apache-2.0"]},
+    {links, []}
+]}.

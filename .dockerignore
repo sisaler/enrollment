@@ -1,0 +1,18 @@
+# Everything the image build does not read. The build copies rebar3, rebar
+# configuration, apps/ and config/ explicitly, so this file is about the size
+# and staleness of the context rather than about correctness -- but `basic/' and
+# `_build/' between them are hundreds of megabytes of compiled artifacts that
+# would be uploaded to the daemon on every build and then ignored.
+_build/
+basic/
+.git/
+.github/
+.scratch/
+.vscode/
+docs/
+*.md
+.DS_Store
+erl_crash.dump
+rebar3.crashdump
+logs/
+config/vm.args
