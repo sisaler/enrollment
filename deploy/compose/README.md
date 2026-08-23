@@ -87,7 +87,7 @@ The numbers from a real run are in `FOOTPRINT.md`, alongside what they mean for 
 ## What this stack does not do yet
 
 - **No sign-in.** Ticket `19` asks for a developer to complete a sign-in against the gateway; Google OIDC arrives with `03`, and the gateway currently answers `/health` and `/metrics` only.
-- **Nothing connects to Postgres or Kafka.** They are up, healthy and reachable, and the applications will reach them from `04` onwards. No `DATABASE_URL` is passed today because nothing would read it.
+- **Nothing connects to Postgres or Kafka at boot.** Both are up, healthy and reachable, and every container is given `DATABASE_HOST`, `DATABASE_NAME`, `DATABASE_USERNAME` and `DATABASE_PASSWORD`; slice `03` is the first to open a connection with them. The password has no default anywhere, exactly like the distribution cookie.
 - **No Player processes.** The cluster registry that locates them is here and proven; the `gen_statem` it will hold arrives with `04`.
 - **No tracing.** The gateway produces one span per request and its logs carry `trace_id` beside the correlation id, but nothing exports the spans yet.
 

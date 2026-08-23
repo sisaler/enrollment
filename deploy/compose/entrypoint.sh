@@ -55,15 +55,28 @@ LOG_LEVEL="$(echo "${LOG_LEVEL}" | tr '[:upper:]' '[:lower:]')"
 : "${ADMIN_PORT:=9091}"
 : "${CLUSTER_DISCOVERY_HOST:=}"
 : "${CLUSTER_DISCOVERY_INTERVAL_MS:=5000}"
+: "${DATABASE_HOST:=postgres}"
+: "${DATABASE_PORT:=5432}"
+: "${DATABASE_NAME:=enrollment}"
+: "${DATABASE_USERNAME:=enrollment}"
 export NODE_BASENAME LOG_LEVEL HTTP_PORT ADMIN_PORT
 export CLUSTER_DISCOVERY_HOST CLUSTER_DISCOVERY_INTERVAL_MS
+export DATABASE_HOST DATABASE_PORT DATABASE_NAME DATABASE_USERNAME
 
-# The deliberate exception. The distribution cookie authorises one node to run
-# arbitrary code on another, so a default would be a shipped credential that
-# every deployment inherits and nobody notices. Refusing to start is the point.
+# The deliberate exceptions. Both are credentials, and a default credential is
+# one shipped in an image, inherited by every deployment built from it, and
+# noticed by nobody. Refusing to start is the point.
+#
+# The cookie authorises one node to run arbitrary code on every other; the
+# database password reaches the event log that is this system's source of truth.
 if [ -z "${ERLANG_COOKIE:-}" ]; then
     echo "ERLANG_COOKIE is not set: refusing to boot with a default cookie." >&2
     echo "It is a shared secret -- supply it from the environment." >&2
+    exit 78
+fi
+
+if [ -z "${DATABASE_PASSWORD:-}" ]; then
+    echo "DATABASE_PASSWORD is not set: refusing to boot with a default password." >&2
     exit 78
 fi
 
@@ -93,6 +106,11 @@ quoted() { printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"; }
     echo "CLUSTER_DISCOVERY_HOST=$(quoted "${CLUSTER_DISCOVERY_HOST}")"
     echo "CLUSTER_DISCOVERY_INTERVAL_MS=$(quoted "${CLUSTER_DISCOVERY_INTERVAL_MS}")"
     echo "ERLANG_COOKIE=$(quoted "${ERLANG_COOKIE}")"
+    echo "DATABASE_HOST=$(quoted "${DATABASE_HOST}")"
+    echo "DATABASE_PORT=$(quoted "${DATABASE_PORT}")"
+    echo "DATABASE_NAME=$(quoted "${DATABASE_NAME}")"
+    echo "DATABASE_USERNAME=$(quoted "${DATABASE_USERNAME}")"
+    echo "DATABASE_PASSWORD=$(quoted "${DATABASE_PASSWORD}")"
 } >/tmp/enrollment.env
 chmod 0600 /tmp/enrollment.env
 

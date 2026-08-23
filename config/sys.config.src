@@ -56,6 +56,25 @@
         {discovery_interval_ms, ${CLUSTER_DISCOVERY_INTERVAL_MS}}
     ]},
 
+    {player_store, [
+        %% Where the event log lives. Every value from the environment: a
+        %% committed file that named a host would be a committed file that had
+        %% to change per deployment, and the password would be a committed
+        %% password.
+        {database, #{
+            host => "${DATABASE_HOST}",
+            port => ${DATABASE_PORT},
+            database => "${DATABASE_NAME}",
+            username => "${DATABASE_USERNAME}",
+            password => "${DATABASE_PASSWORD}"
+        }}
+    ]},
+
+    %% The single seam binds its production adapters in
+    %% `apps/third_party/src/third_party.app.src', not here. That default *is*
+    %% the production binding, and repeating it would create two places for the
+    %% two to disagree. `config/test.sys.config' overrides it with fakes.
+
     {opentelemetry, [
         %% Batch, not simple: a simple processor exports on the same path that
         %% ends the span, making every request wait on the collector. Batching

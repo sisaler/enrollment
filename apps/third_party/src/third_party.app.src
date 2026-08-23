@@ -1,0 +1,37 @@
+%% Application resource file for third_party.
+%%
+%% The single seam. Every outbound call to a party we do not own passes through
+%% a behaviour declared here, whose implementation module is resolved from
+%% application environment at runtime. Production binds adapters that speak the
+%% real protocol; tests bind scriptable fakes. Nothing else in the system is
+%% swappable and no internal module is ever mocked -- see ADR-0007.
+%%
+%% It is a library application in everything but name: one root supervisor and
+%% no processes. It exists as an application rather than as modules inside one
+%% of the eight so that "the only seam" is a place, not a convention. A tenth
+%% behaviour would be a file here; a second seam would be a second application,
+%% and therefore visible in review. See docs/adr/0013.
+{application, third_party, [
+    {description, "The single seam: every call to a party we do not own"},
+    {vsn, "0.1.0"},
+    {registered, [third_party_sup]},
+    {mod, {third_party_app, []}},
+    {applications, [kernel, stdlib]},
+    {env, [
+        %% Which module implements each behaviour. One map, not one key per
+        %% behaviour, because the seam is asserted as a whole: a test can ask
+        %% what is bound without knowing what ought to be, and adding a
+        %% behaviour does not change the shape of the configuration.
+        %%
+        %% The defaults are the production adapters. An environment that wants
+        %% fakes overrides this whole map -- config/test.sys.config does.
+        {adapters, #{
+            kyc_provider => third_party_kyc_provider_http,
+            self_exclusion_registry => third_party_self_exclusion_registry_http,
+            email_sender => third_party_email_sender_smtp,
+            oidc_token_verifier => third_party_oidc_token_verifier_google
+        }}
+    ]},
+    {licenses, ["Apache-2.0"]},
+    {links, []}
+]}.

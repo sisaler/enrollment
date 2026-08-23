@@ -55,6 +55,14 @@ x-app-environment: &app-environment
   LOG_LEVEL: info
   CLUSTER_DISCOVERY_HOST: enrollment.cluster.local
   CLUSTER_DISCOVERY_INTERVAL_MS: "5000"
+  DATABASE_HOST: postgres
+  DATABASE_PORT: "5432"
+  DATABASE_NAME: enrollment
+  DATABASE_USERNAME: enrollment
+  # A credential, so the image refuses to boot without it rather than shipping a
+  # default. The value here is the same local development one the postgres
+  # service is started with, and is the reason this file describes a laptop.
+  DATABASE_PASSWORD: ${POSTGRES_PASSWORD:-enrollment}
 
 services:
   # ----------------------------------------------------------------

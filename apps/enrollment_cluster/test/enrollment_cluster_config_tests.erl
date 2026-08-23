@@ -25,9 +25,10 @@
 -define(VM_ARGS, "config/vm.args.src").
 -define(ENTRYPOINT, "deploy/compose/entrypoint.sh").
 
-%% The one variable that must never be given a default, anywhere. It is the
-%% shared secret that authorises a node to run code on every other node.
--define(SECRET, "ERLANG_COOKIE").
+%% The variables that must never be given a default, anywhere. Both are
+%% credentials: one authorises a node to run code on every other node, the other
+%% reaches the event log that is this system's source of truth.
+-define(SECRETS, ["ERLANG_COOKIE", "DATABASE_PASSWORD"]).
 
 the_configuration_parses_once_the_environment_is_substituted_test() ->
     Substituted = substitute(read(?SYS_CONFIG), defaults()),
@@ -42,16 +43,24 @@ the_configuration_parses_once_the_environment_is_substituted_test() ->
 
 every_variable_the_configuration_names_is_supplied_by_the_entrypoint_test() ->
     Named = variables(read(?SYS_CONFIG)) ++ variables(read(?VM_ARGS)),
-    Supplied = maps:keys(defaults()) ++ [?SECRET, "NODE_ADDRESS"],
+    Supplied = maps:keys(defaults()) ++ ?SECRETS ++ ["NODE_ADDRESS"],
     ?assertEqual([], lists:usort(Named) -- lists:usort(Supplied)).
 
-the_distribution_cookie_is_never_given_a_default_test() ->
-    %% A defaulted cookie is a credential shipped in an image, inherited by
-    %% every deployment built from it, and noticed by nobody. The entrypoint
-    %% refuses to boot without one instead -- this is the test that keeps it
-    %% refusing.
-    ?assertNot(maps:is_key(?SECRET, defaults())),
-    ?assert(string:find(read(?ENTRYPOINT), "ERLANG_COOKIE is not set") =/= nomatch).
+credentials_are_never_given_a_default_test() ->
+    %% A defaulted credential is one shipped in an image, inherited by every
+    %% deployment built from it, and noticed by nobody. The entrypoint refuses
+    %% to boot without them instead -- this is the test that keeps it refusing.
+    Entrypoint = read(?ENTRYPOINT),
+    lists:foreach(
+        fun(Secret) ->
+            ?assertNot(maps:is_key(Secret, defaults()), {defaulted_credential, Secret}),
+            ?assert(
+                string:find(Entrypoint, Secret ++ " is not set") =/= nomatch,
+                {credential_not_refused, Secret}
+            )
+        end,
+        ?SECRETS
+    ).
 
 the_node_basename_agrees_between_the_two_generated_files_test() ->
     %% Discovery learns the addresses of other nodes and rebuilds their names
@@ -63,7 +72,7 @@ the_node_basename_agrees_between_the_two_generated_files_test() ->
     {enrollment_cluster, Cluster} = lists:keyfind(enrollment_cluster, 1, Terms),
     Basename = proplists:get_value(node_basename, Cluster),
 
-    VmArgs = substitute(read(?VM_ARGS), maps:merge(defaults(), #{?SECRET => "cookie"})),
+    VmArgs = substitute(read(?VM_ARGS), maps:merge(defaults(), #{"ERLANG_COOKIE" => "cookie"})),
     ?assert(string:find(VmArgs, "-name " ++ Basename ++ "@") =/= nomatch).
 
 %% ------------------------------------------------------------------

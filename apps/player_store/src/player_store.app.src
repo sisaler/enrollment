@@ -8,7 +8,7 @@
     {vsn, "0.1.0"},
     {registered, [player_store_sup]},
     {mod, {player_store_app, []}},
-    {applications, [kernel, stdlib]},
+    {applications, [kernel, stdlib, epgsql]},
     {env, []},
     {licenses, ["Apache-2.0"]},
     {links, []}
